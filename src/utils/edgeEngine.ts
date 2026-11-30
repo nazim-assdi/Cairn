@@ -438,25 +438,20 @@ export function buildLlmMessages(
     customSystemPrompt?.trim() ||
     'You are Cairn, a private offline AI assistant running locally on the user device. Answer clearly, directly, and conversationally. Respond in the same language or style the user uses when appropriate.';
 
-  // Different modes control prompt prefill cost as well as output length.
-  const contextLimit =
-    responseMode === 'fast' ? 900 : responseMode === 'thinking' ? 3600 : 2200;
-  const historyCount =
-    responseMode === 'fast' ? 2 : responseMode === 'thinking' ? 6 : 4;
-  const historyCharLimit =
-    responseMode === 'fast' ? 360 : responseMode === 'thinking' ? 1000 : 650;
+  // Use the strongest existing context/history budget for every mode.
+  // Fast mode must not silently discard relevant facts or recent conversation.
+  const contextLimit = 3600;
+  const historyCount = 6;
+  const historyCharLimit = 1000;
   const compactContextBlock =
     contextBlock.length > contextLimit
-      ? `${contextBlock.slice(0, contextLimit)}\n[Additional document text omitted for this response mode.]`
+      ? `${contextBlock.slice(0, contextLimit)}\\n[Additional document text omitted beyond the shared context budget.]`
       : contextBlock;
 
   const modeInstruction =
-    responseMode === 'fast'
-      ? 'FAST MODE: prioritize a quick, direct answer. Use a few concise sentences, skip lengthy background, and ask only one essential follow-up when needed.'
-      : responseMode === 'thinking'
-        ? 'THINKING MODE: carefully analyze the problem, check assumptions and edge cases, and solve it before answering. Do not reveal private chain-of-thought or hidden deliberation. Give the conclusion with a concise explanation, key steps, and important caveats.'
-        : 'BALANCED MODE: provide a clear, useful answer with enough explanation but avoid unnecessary detail.';
-
+    responseMode === 'thinking'
+      ? 'THINKING MODE: carefully analyze the problem, check assumptions and edge cases, and solve it before answering. Do not reveal private chain-of-thought or hidden deliberation. Give the conclusion with a clear explanation, key steps, and important caveats.'
+      : 'QUALITY-PRESERVING RESPONSE: answer accurately and completely, keep important details and caveats, and avoid unnecessary filler. Do not omit information needed for correctness.';
   const systemPrompt = [
     baseIdentity,
     modeInstruction,

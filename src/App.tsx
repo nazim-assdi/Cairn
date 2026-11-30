@@ -76,31 +76,23 @@ function loadInitialAiSettings(): AiSettings {
   }
 }
 
-function getFastResponseTokenBudget(query: string, settings: AiSettings): number {
-  const normalized = query.toLowerCase();
-  const codeHeavy =
-    /\b(code|coding|program|function|component|debug|implement|build|script|typescript|javascript|python|sql|write tests)\b/.test(normalized) ||
-    /কোড|প্রোগ্রাম|ফাংশন|ডিবাগ|তৈরি কর|লিখে দাও/.test(normalized);
-  const mode = settings.responseMode ?? 'fast';
-  const target =
-    mode === 'fast'
-      ? codeHeavy ? 160 : 96
-      : mode === 'thinking'
-        ? codeHeavy ? 512 : 384
-        : codeHeavy ? 320 : 192;
+function getResponseTokenBudget(settings: AiSettings): number {
+  // Never reduce answer length just because Fast mode is selected.
+  // Respect the user's configured output budget in every response mode.
   const configured = Number.isFinite(settings.maxTokens) && settings.maxTokens > 0
     ? settings.maxTokens
-    : 384;
-  return Math.max(48, Math.min(configured, target));
+    : DEFAULT_AI_SETTINGS.maxTokens;
+  return Math.max(192, Math.min(configured, 2048));
 }
 
-function getRetrievalLimit(mode: AiSettings['responseMode']): number {
-  return mode === 'fast' ? 2 : mode === 'thinking' ? 5 : 3;
+function getRetrievalLimit(_mode: AiSettings['responseMode']): number {
+  // Keep the best existing retrieval depth for every mode.
+  return 5;
 }
 
 function getResponseTemperature(settings: AiSettings): number {
-  // Greedy decoding avoids sampling overhead and gives repeatable Fast-mode answers.
-  return settings.responseMode === 'fast' ? 0 : settings.temperature;
+  // Preserve the user's configured sampling behavior across all response modes.
+  return settings.temperature;
 }
 
 export default function App() {
@@ -176,7 +168,7 @@ export default function App() {
         loading = false;
         ready = true;
         setStatusError(null);
-        setNeuralStatusMessage('Qwen 3B connected · saved for future offline launches');
+        setNeuralStatusMessage(`Qwen 3B connected · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · saved for future offline launches`);
       }
       if (evt.status === 'error') {
         loading = false;
@@ -544,7 +536,7 @@ export default function App() {
         llmMessages,
         (partial) => setStreamingText(partial),
         {
-          maxNewTokens: getFastResponseTokenBudget(query, aiSettings),
+          maxNewTokens: getResponseTokenBudget(aiSettings),
           temperature: getResponseTemperature(aiSettings),
         }
       );

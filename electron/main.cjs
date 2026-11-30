@@ -90,6 +90,9 @@ async function handleAppRequest(request) {
     const headers = {
       'Content-Type': MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',
+      // Required for SharedArrayBuffer and multi-threaded ONNX Runtime WASM.
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
       'Cache-Control': path.basename(filePath) === 'index.html'
         ? 'no-store'
         : 'public, max-age=31536000, immutable',

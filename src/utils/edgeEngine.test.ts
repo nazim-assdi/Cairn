@@ -174,6 +174,41 @@ test('buildLlmMessages formats grounded RAG context and conversation history', (
   assert.equal(msgs[msgs.length - 1].role, 'user');
 });
 
+test('Fast mode preserves the full shared context and recent-history budget', () => {
+  const longContext = 'Grounded source detail '.repeat(50);
+  const history: ChatMessage[] = Array.from({ length: 7 }, (_, index) => ({
+    id: `history-${index}`,
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: `Turn ${index}: ${'important prior conversation detail '.repeat(18)}`,
+    createdAt: index,
+  }));
+
+  const fastMessages = buildLlmMessages(
+    'Continue from the earlier details',
+    history,
+    longContext,
+    mockDocs,
+    undefined,
+    'fast'
+  );
+  const thinkingMessages = buildLlmMessages(
+    'Continue from the earlier details',
+    history,
+    longContext,
+    mockDocs,
+    undefined,
+    'thinking'
+  );
+
+  assert.equal(fastMessages.length, 8);
+  assert.equal(fastMessages[0].content, thinkingMessages[0].content);
+  assert.ok(fastMessages[0].content.includes(longContext));
+  assert.deepEqual(
+    fastMessages.slice(1, -1).map((message) => message.content),
+    history.slice(-6).map((message) => message.content)
+  );
+});
+
 test('analyzeDocumentsLocally keeps decimal percentages like 99.94% intact in sentences', () => {
   const chunks = mockDocs.flatMap((d) =>
     chunkDocumentPages(d.id, d.name, d.format, d.pages)
