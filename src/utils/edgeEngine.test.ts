@@ -201,8 +201,9 @@ test('Fast mode preserves the full shared context and recent-history budget', ()
   );
 
   assert.equal(fastMessages.length, 8);
-  assert.equal(fastMessages[0].content, thinkingMessages[0].content);
   assert.ok(fastMessages[0].content.includes(longContext));
+  assert.ok(thinkingMessages[0].content.includes(longContext));
+  assert.ok(fastMessages[0].content.includes('QUALITY-PRESERVING RESPONSE'));
   assert.deepEqual(
     fastMessages.slice(1, -1).map((message) => message.content),
     history.slice(-6).map((message) => message.content)
