@@ -483,7 +483,9 @@ export default function App() {
     if (neuralStatus !== 'ready' || !llmBridgeRef.current) {
       const message = neuralStatus === 'loading'
         ? 'Qwen 3B is downloading or reconnecting to its saved local files. Please wait for Ready offline.'
-        : 'Qwen 3B is not ready. Connect to the internet for its first download; a saved model will load automatically when Cairn starts.';
+        : neuralStatus === 'error'
+          ? `${neuralStatusMessage || 'Qwen 3B could not start on WebGPU.'} Use Retry model after addressing this error.`
+          : 'Qwen 3B is not ready. Connect to the internet for its first download; a saved model will load automatically when Cairn starts.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
