@@ -381,7 +381,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100">
               <Cpu className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-              <span>Qwen 2.5 Coder · Hybrid</span>
+              <span>Qwen 2.5 Coder · 1.5B CPU</span>
             </div>
             {neuralStatus === 'error' && (
               <button type="button" onClick={onRetryModel} className="px-2.5 py-1 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer">
@@ -498,7 +498,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   Private offline AI, document analysis, and media synthesis
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Chat privately on-device with a hybrid Qwen Coder runtime: Qwen 3B on compatible GPUs or a compact Qwen 1.5B model on CPU. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
+                  Chat privately on-device with one Qwen 2.5 Coder 1.5B Q4 model running through CPU/WASM on ordinary computers. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
                 </p>
               </div>
 

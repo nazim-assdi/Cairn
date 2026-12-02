@@ -117,12 +117,11 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  // Start with a lightweight Qwen model suitable for CPU/WASM machines.
-  // Keep the user's engine selection between desktop sessions.
+  // Cairn uses one fixed local model: Qwen 2.5 Coder 1.5B Q4 on CPU/WASM.
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
   const [neuralStatusMessage, setNeuralStatusMessage] = useState('');
-  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Qwen 2.5 Coder');
+  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Qwen 2.5 Coder 1.5B · CPU');
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadInitialAiSettings());
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -171,7 +170,7 @@ export default function App() {
         setStatusError(null);
         setActiveRuntimeLabel(evt.runtimeLabel || 'Qwen 2.5 Coder');
         setNeuralStatusMessage(
-          `${evt.runtimeLabel || 'Qwen 2.5 Coder'} ready · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · saved model cache enabled.`
+          `${evt.runtimeLabel || 'Qwen 2.5 Coder 1.5B · CPU'} ready · CPU/WASM · saved model cache enabled.`
         );
       }
       if (evt.status === 'error') {
@@ -188,7 +187,7 @@ export default function App() {
       setStatusError(null);
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Checking WebGPU; CPU/WASM mode is available automatically when needed...');
+      setNeuralStatusMessage('Loading the single Qwen 2.5 Coder 1.5B Q4 CPU/WASM model...');
       bridge.loadModel(QWEN_MODEL_ID);
     };
 

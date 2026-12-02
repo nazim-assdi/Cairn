@@ -5,7 +5,7 @@ import {
   TextStreamer,
 } from '@huggingface/transformers';
 import { QWEN_MODEL_ID } from '../types/workspace';
-import { getLocalModelRuntimeError, LocalRuntimeBackend } from '../utils/localLlmErrors';
+import { getLocalModelRuntimeError } from '../utils/localLlmErrors';
 import { CPU_WASM_SESSION_OPTIONS, selectQwenRuntime } from '../utils/localLlmRuntime';
 
 env.allowLocalModels = false;
@@ -39,7 +39,7 @@ async function prepareModelStorage(requiredBytes: number, runtimeLabel: string):
     if (available !== null && available < requiredBytes) {
       self.postMessage({
         type: 'status',
-        backend: runtimeLabel.includes('CPU') ? 'wasm' : 'webgpu',
+        backend: 'wasm',
         message:
           'Storage reports about ' + formatBytes(available) + ' available. ' +
           runtimeLabel + ' may need about ' + formatBytes(requiredBytes) +
@@ -60,14 +60,14 @@ type ModelProgressInfo = {
   total?: number;
 };
 
-function createModelProgressHandler(runtimeLabel: string, backend: LocalRuntimeBackend) {
+function createModelProgressHandler(runtimeLabel: string) {
   let lastOverallProgress = 0;
   return (info: ModelProgressInfo) => {
     const fileName = info.file?.split('/').pop() || 'model files';
     if (info.status === 'progress_total' && typeof info.progress === 'number') {
       lastOverallProgress = Math.max(lastOverallProgress, Math.min(89, Math.round(info.progress * 0.89)));
       self.postMessage({
-        type: 'progress', backend, progress: lastOverallProgress, file: fileName,
+        type: 'progress', backend: 'wasm', progress: lastOverallProgress, file: fileName,
         message: 'Downloading and caching ' + runtimeLabel + ' (' + info.progress.toFixed(1) + '%)',
       });
       return;
@@ -80,35 +80,34 @@ function createModelProgressHandler(runtimeLabel: string, backend: LocalRuntimeB
           ? formatBytes(loaded) + ' / ' + formatBytes(total)
           : (typeof info.progress === 'number' ? info.progress.toFixed(1) + '%' : 'downloading');
       self.postMessage({
-        type: 'progress', backend, progress: lastOverallProgress, file: fileName,
+        type: 'progress', backend: 'wasm', progress: lastOverallProgress, file: fileName,
         message: 'Downloading ' + fileName + ' · ' + detail,
       });
       return;
     }
     if (info.status === 'done' && info.file) {
-      self.postMessage({ type: 'progress', backend, progress: lastOverallProgress, file: fileName, message: 'Cached ' + fileName });
+      self.postMessage({ type: 'progress', backend: 'wasm', progress: lastOverallProgress, file: fileName, message: 'Cached ' + fileName });
       return;
     }
     if (info.status === 'ready') {
       self.postMessage({
-        type: 'status', backend,
-        message: runtimeLabel + ' files are ready. Initializing the inference runtime...',
+        type: 'status', backend: 'wasm',
+        message: runtimeLabel + ' files are ready. Initializing the CPU/WASM inference runtime...',
         progress: Math.max(lastOverallProgress, 90),
       });
     } else if (info.status === 'initiate' || info.status === 'download') {
-      self.postMessage({ type: 'status', backend, message: 'Preparing ' + fileName + ' download or cache lookup...', progress: lastOverallProgress });
+      self.postMessage({ type: 'status', backend: 'wasm', message: 'Preparing ' + fileName + ' download or cache lookup...', progress: lastOverallProgress });
     }
   };
 }
 
 type WorkerRequest =
-  | { type: 'load'; modelId: string; backend?: 'auto' | 'wasm' }
+  | { type: 'load'; modelId: string }
   | { type: 'generate'; requestId: string; messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; maxNewTokens?: number; temperature?: number }
   | { type: 'interrupt' };
 
 let loadedModelId: string | null = null;
-let runtimeLabel = 'Qwen 2.5 Coder';
-let activeBackend: LocalRuntimeBackend | null = null;
+let runtimeLabel = 'Qwen 2.5 Coder 1.5B · CPU';
 let generator: any = null;
 const stoppingCriteria = new InterruptableStoppingCriteria();
 let legacyCacheCleanup: Promise<void> | null = null;
@@ -116,7 +115,11 @@ let legacyCacheCleanup: Promise<void> | null = null;
 async function removeLegacyModelCacheEntries(): Promise<void> {
   if (!legacyCacheCleanup) {
     legacyCacheCleanup = (async () => {
-      const legacyNames = ['Qwen2.5-Coder-0.5B-Instruct', 'Qwen2.5-Coder-7B-Instruct'];
+      const legacyNames = [
+        'Qwen2.5-Coder-0.5B-Instruct',
+        'Qwen2.5-Coder-3B-Instruct',
+        'Qwen2.5-Coder-7B-Instruct',
+      ];
       try {
         for (const cacheName of await caches.keys()) {
           const cache = await caches.open(cacheName);
@@ -125,94 +128,47 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
             requests.filter((request) => {
               let url = request.url;
               try { url = decodeURIComponent(url); } catch { /* use original URL */ }
-              const legacy = legacyNames.some((name) => url.includes(name));
-              const oldThreeBQ4 =
-                url.includes('onnx-community/Qwen2.5-Coder-3B-Instruct') &&
-                /model_q4[.]onnx(?:_data)?(?:[?#]|$)/i.test(url);
-              return legacy || oldThreeBQ4;
+              const isLegacyModel = legacyNames.some((name) => url.includes(name));
+              return isLegacyModel && /model_(?:q4|q4f16)[.]onnx(?:_data)?(?:[?#]|$)/i.test(url);
             }).map((request) => cache.delete(request))
           );
         }
       } catch {
-        // Legacy model cleanup is best-effort.
+        // Old model cleanup is best-effort; the active 1.5B cache is never matched.
       }
     })();
   }
   await legacyCacheCleanup;
 }
 
-async function getWebGpuAdapter(): Promise<{
-  features?: { has: (feature: string) => boolean };
-} | null> {
-  try {
-    const nav = self.navigator as Navigator & {
-      gpu?: { requestAdapter: () => Promise<{ features?: { has: (feature: string) => boolean } } | null> };
-    };
-    if (!nav.gpu) return null;
-    return await nav.gpu.requestAdapter();
-  } catch {
-    return null;
-  }
+function postReady(modelId: string) {
+  self.postMessage({
+    type: 'ready',
+    modelId,
+    backend: 'wasm',
+    runtimeLabel,
+  });
 }
 
-function postReady(modelId: string, backend: LocalRuntimeBackend) {
-  self.postMessage({ type: 'ready', modelId, backend, runtimeLabel });
-}
-
-async function loadCpuModel() {
-  const plan = selectQwenRuntime(null, true);
-  activeBackend = 'wasm';
+async function loadQwenModel() {
+  const plan = selectQwenRuntime();
   runtimeLabel = plan.runtimeLabel;
   self.postMessage({
     type: 'status',
     backend: 'wasm',
-    message: 'WebGPU is unavailable or unsupported. Starting the compact CPU model (' + runtimeLabel + ')...',
+    message: 'Starting the single Qwen 2.5 Coder 1.5B Q4 model on CPU/WASM...',
     progress: 2,
   });
   await removeLegacyModelCacheEntries();
   await prepareModelStorage(plan.requiredStorageBytes, plan.runtimeLabel);
-  const cpuGenerator = await pipeline('text-generation', plan.modelId, {
+  generator = await pipeline('text-generation', plan.modelId, {
     dtype: plan.dtype,
     device: 'wasm',
     session_options: CPU_WASM_SESSION_OPTIONS as any,
-    progress_callback: createModelProgressHandler(plan.runtimeLabel, 'wasm'),
+    progress_callback: createModelProgressHandler(plan.runtimeLabel),
   });
-  generator = cpuGenerator;
   loadedModelId = plan.modelId;
-  postReady(plan.modelId, 'wasm');
-}
-
-async function loadGpuModel(
-  modelId: string,
-  adapter: { features?: { has: (feature: string) => boolean } }
-) {
-  const plan = selectQwenRuntime(adapter);
-  if (plan.backend !== 'webgpu') {
-    await loadCpuModel();
-    return;
-  }
-  activeBackend = 'webgpu';
-  runtimeLabel = plan.runtimeLabel;
-  await removeLegacyModelCacheEntries();
-  await prepareModelStorage(plan.requiredStorageBytes, plan.runtimeLabel);
-  self.postMessage({
-    type: 'status',
-    backend: 'webgpu',
-    message: 'Initializing Qwen 2.5 Coder 3B Q4F16 on WebGPU...',
-    progress: 2,
-  });
-  try {
-    const gpuGenerator = await pipeline('text-generation', modelId, {
-      dtype: plan.dtype,
-      device: 'webgpu',
-      progress_callback: createModelProgressHandler(plan.runtimeLabel, 'webgpu'),
-    });
-    generator = gpuGenerator;
-    loadedModelId = modelId;
-    postReady(modelId, 'webgpu');
-  } catch (error) {
-    self.postMessage({ type: 'fallback', reason: getLocalModelRuntimeError(error, 'webgpu') });
-  }
+  postReady(plan.modelId);
 }
 
 self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
@@ -224,34 +180,27 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   if (msg.type === 'load') {
     try {
       if (generator && loadedModelId) {
-        postReady(loadedModelId, activeBackend ?? 'wasm');
+        postReady(loadedModelId);
         return;
       }
       stoppingCriteria.reset();
       if (msg.modelId !== QWEN_MODEL_ID) {
-        throw new Error('Cairn uses Qwen 2.5 Coder 3B on WebGPU with a compact Qwen 2.5 Coder 1.5B CPU fallback.');
+        throw new Error('Cairn supports only Qwen 2.5 Coder 1.5B Instruct Q4 on CPU/WASM.');
       }
-      if (msg.backend === 'wasm') {
-        await loadCpuModel();
-      } else {
-        const adapter = await getWebGpuAdapter();
-        const plan = selectQwenRuntime(adapter);
-        if (plan.backend === 'webgpu' && adapter) await loadGpuModel(msg.modelId, adapter);
-        else await loadCpuModel();
-      }
+      await loadQwenModel();
     } catch (error) {
       generator = null;
       loadedModelId = null;
       self.postMessage({
         type: 'error',
-        error: getLocalModelRuntimeError(error, activeBackend ?? (msg.backend === 'wasm' ? 'wasm' : 'webgpu')),
+        error: getLocalModelRuntimeError(error),
       });
     }
     return;
   }
   if (msg.type === 'generate') {
-    if (!generator || loadedModelId === null || !activeBackend) {
-      self.postMessage({ type: 'gen-error', requestId: msg.requestId, error: 'The local Qwen model is not loaded. Wait for the runtime to become Ready.' });
+    if (!generator || loadedModelId === null) {
+      self.postMessage({ type: 'gen-error', requestId: msg.requestId, error: 'The Qwen 1.5B model is not loaded. Wait for Ready offline.' });
       return;
     }
     let accumulated = '';
@@ -277,9 +226,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       });
       const temperature = msg.temperature ?? 0.2;
       const requestedTokens = msg.maxNewTokens ?? 192;
-      const maxNewTokens = activeBackend === 'wasm' ? Math.min(requestedTokens, 256) : requestedTokens;
       const output = await generator(msg.messages, {
-        max_new_tokens: maxNewTokens,
+        max_new_tokens: Math.min(requestedTokens, 256),
         do_sample: temperature > 0.05,
         ...(temperature > 0.05 ? { temperature } : {}),
         use_cache: true,
@@ -309,12 +257,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       self.postMessage({ type: 'done', requestId: msg.requestId, text: finalText });
     } catch (error) {
       if (flushTimer !== null) { clearTimeout(flushTimer); flushTimer = null; }
-      const runtimeMessage = getLocalModelRuntimeError(error, activeBackend);
-      if (activeBackend === 'webgpu') {
-        self.postMessage({ type: 'fallback', requestId: msg.requestId, reason: runtimeMessage });
-      } else {
-        self.postMessage({ type: 'gen-error', requestId: msg.requestId, error: runtimeMessage });
-      }
+      self.postMessage({
+        type: 'gen-error',
+        requestId: msg.requestId,
+        error: getLocalModelRuntimeError(error),
+      });
     }
   }
 });

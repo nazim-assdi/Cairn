@@ -28,9 +28,8 @@ The installer is written to `release/`.
 ## Local data and AI
 
 - Uploaded PDF, DOCX and TXT/Markdown/CSV text, chat sessions, and generated media are kept in the app's local browser vault (IndexedDB).
-- Ollama is optional and is not bundled. Install Ollama separately, start its local service, and select the local model in Cairn's AI settings.
-- Browser-based model weights need an internet connection for the first download. Once the model is cached, it can be loaded offline.
-- The built-in Edge engine works without downloading a model, but it is a lightweight local assistant and not a full-size generative LLM.
+- Cairn uses one built-in neural model: Qwen 2.5 Coder 1.5B Instruct, quantized to Q4 and executed with the CPU/WASM backend. It does not switch to a separate GPU model or require Ollama.
+- The Qwen 1.5B model weights need an internet connection for the first download. Once cached, the same model can be loaded offline.
 - Scanned PDFs without a selectable text layer are not OCR-processed.
 
 ## Current media renderer

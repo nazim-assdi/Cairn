@@ -14,7 +14,6 @@ type WorkerOutMessage =
   | { type: 'status'; message: string; progress: number; backend?: LocalRuntimeBackend }
   | { type: 'progress'; progress: number; file?: string; message?: string; backend?: LocalRuntimeBackend }
   | { type: 'ready'; modelId: string; backend: LocalRuntimeBackend; runtimeLabel: string }
-  | { type: 'fallback'; reason: string; requestId?: string }
   | { type: 'error'; error: string }
   | { type: 'token'; requestId: string; text: string }
   | { type: 'done'; requestId: string; text: string }
@@ -32,26 +31,24 @@ interface ActiveGeneration {
   sent: boolean;
 }
 
-const CPU_RUNTIME_LABEL = 'Qwen 2.5 Coder 1.5B · CPU';
+const RUNTIME_LABEL = 'Qwen 2.5 Coder 1.5B · CPU';
 
 export class LocalLlmBridge {
   private worker: Worker | null = null;
   private onState: (event: LocalLlmStateEvent) => void;
   private currentModelId: AiEngineId = QWEN_MODEL_ID;
   private readyModelId: AiEngineId | null = null;
-  private activeBackend: LocalRuntimeBackend | null = null;
-  private runtimeLabel = 'Qwen 2.5 Coder';
-  private cpuFallbackStarted = false;
+  private runtimeLabel = RUNTIME_LABEL;
   private activeGen: ActiveGeneration | null = null;
 
   constructor(onState: (event: LocalLlmStateEvent) => void) { this.onState = onState; }
 
   private reportError(message: string) {
     this.readyModelId = null;
-    this.activeBackend = null;
     this.onState({
       status: 'error',
       modelId: this.currentModelId,
+      backend: 'wasm',
       runtimeLabel: this.runtimeLabel,
       progress: 0,
       message,
@@ -75,7 +72,7 @@ export class LocalLlmBridge {
         type: 'generate',
         requestId: generation.requestId,
         messages: generation.messages,
-        maxNewTokens: generation.maxNewTokens,
+        maxNewTokens: Math.min(generation.maxNewTokens, 256),
         temperature: generation.temperature,
       });
     } catch (error) {
@@ -85,57 +82,11 @@ export class LocalLlmBridge {
     }
   }
 
-  private switchToCpu(worker: Worker, reason: string, requestId?: string) {
-    if (this.worker !== worker) return;
-    if (this.cpuFallbackStarted || this.activeBackend === 'wasm') {
-      worker.terminate();
-      this.worker = null;
-      this.reportError(reason);
-      this.failActiveGeneration(reason);
-      return;
-    }
-    if (requestId && this.activeGen && this.activeGen.requestId !== requestId) {
-      this.failActiveGeneration('The WebGPU runtime failed while a different request was active.');
-    } else if (this.activeGen) {
-      this.activeGen.text = '';
-      this.activeGen.sent = false;
-      this.activeGen.onToken('');
-    }
-
-    this.cpuFallbackStarted = true;
-    this.readyModelId = null;
-    this.activeBackend = null;
-    worker.terminate();
-    this.worker = null;
-    this.runtimeLabel = CPU_RUNTIME_LABEL;
-    this.onState({
-      status: 'loading',
-      modelId: this.currentModelId,
-      backend: 'wasm',
-      runtimeLabel: this.runtimeLabel,
-      progress: 1,
-      message: 'WebGPU could not start or complete inference. Switching to the compact CPU/WASM model. ' + reason,
-    });
-
-    try {
-      const cpuWorker = this.ensureWorker();
-      cpuWorker.postMessage({ type: 'load', modelId: this.currentModelId, backend: 'wasm' });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to start CPU/WASM runtime.';
-      this.reportError(message);
-      this.failActiveGeneration(message);
-    }
-  }
-
   private handleWorkerFailure(worker: Worker, message: string) {
     if (this.worker !== worker) return;
-    if (!this.cpuFallbackStarted && this.activeBackend !== 'wasm') {
-      this.switchToCpu(worker, message);
-      return;
-    }
     worker.terminate();
     this.worker = null;
-    this.reportError('CPU/WASM local model worker stopped. Retry the local model. ' + message);
+    this.reportError('CPU/WASM Qwen 1.5B worker stopped. Retry the local model. ' + message);
     this.failActiveGeneration(message);
   }
 
@@ -154,29 +105,21 @@ export class LocalLlmBridge {
       if (this.worker !== worker) return;
       const msg = event.data;
       if (msg.type === 'status' || msg.type === 'progress') {
-        if (msg.backend) {
-          this.activeBackend = msg.backend;
-          if (msg.backend === 'wasm') this.cpuFallbackStarted = true;
-        }
         this.onState({
           status: 'loading',
           modelId: this.currentModelId,
-          backend: msg.backend ?? this.activeBackend ?? undefined,
+          backend: 'wasm',
           runtimeLabel: this.runtimeLabel,
           progress: msg.progress,
-          message: msg.message || ('file' in msg && msg.file ? 'Loading ' + msg.file.split('/').pop() + ' (' + msg.progress + '%)' : 'Loading model (' + msg.progress + '%)'),
+          message: msg.message || ('file' in msg && msg.file ? 'Loading ' + msg.file.split('/').pop() + ' (' + msg.progress + '%)' : 'Loading Qwen 1.5B model (' + msg.progress + '%)'),
         });
-      } else if (msg.type === 'fallback') {
-        this.switchToCpu(worker, msg.reason, msg.requestId);
       } else if (msg.type === 'ready') {
         this.readyModelId = this.currentModelId;
-        this.activeBackend = msg.backend;
         this.runtimeLabel = msg.runtimeLabel;
-        if (msg.backend === 'wasm') this.cpuFallbackStarted = true;
         this.onState({
           status: 'ready',
           modelId: this.currentModelId,
-          backend: msg.backend,
+          backend: 'wasm',
           runtimeLabel: msg.runtimeLabel,
           progress: 100,
           message: 'Ready offline · ' + msg.runtimeLabel + ' · model cache enabled.',
@@ -201,33 +144,33 @@ export class LocalLlmBridge {
     });
 
     worker.addEventListener('error', (event: ErrorEvent) => {
-      this.handleWorkerFailure(worker, event.message || 'The local AI worker crashed while loading or running Qwen.');
+      this.handleWorkerFailure(worker, event.message || 'The local Qwen worker crashed while loading or running the model.');
     });
     worker.addEventListener('messageerror', () => {
-      this.handleWorkerFailure(worker, 'The local AI worker returned an unreadable message and was stopped. Retry to start it again.');
+      this.handleWorkerFailure(worker, 'The local Qwen worker returned an unreadable message. Retry to start it again.');
     });
     this.worker = worker;
     return worker;
   }
 
-  loadModel(modelId: AiEngineId) {
-    this.failActiveGeneration('The model was changed while a response was generating.');
+  loadModel(_modelId: AiEngineId = QWEN_MODEL_ID) {
+    this.failActiveGeneration('The model was restarted while a response was generating.');
     if (this.worker) { this.worker.terminate(); this.worker = null; }
-    this.currentModelId = modelId;
+    this.currentModelId = QWEN_MODEL_ID;
     this.readyModelId = null;
-    this.activeBackend = null;
-    this.cpuFallbackStarted = false;
-    this.runtimeLabel = 'Qwen 2.5 Coder · Hybrid';
+    this.runtimeLabel = RUNTIME_LABEL;
     this.onState({
       status: 'loading',
-      modelId,
+      modelId: QWEN_MODEL_ID,
+      backend: 'wasm',
+      runtimeLabel: RUNTIME_LABEL,
       progress: 1,
-      message: 'Checking WebGPU. A compact CPU/WASM runtime will be used automatically when needed.',
+      message: 'Loading the single Qwen 2.5 Coder 1.5B Q4 model on CPU/WASM...',
     });
     try {
-      this.ensureWorker().postMessage({ type: 'load', modelId, backend: 'auto' });
+      this.ensureWorker().postMessage({ type: 'load', modelId: QWEN_MODEL_ID });
     } catch (error) {
-      this.reportError(error instanceof Error ? error.message : 'Unable to start local model runtime.');
+      this.reportError(error instanceof Error ? error.message : 'Unable to start the Qwen 1.5B CPU/WASM runtime.');
     }
   }
 
@@ -237,11 +180,11 @@ export class LocalLlmBridge {
     options?: { maxNewTokens?: number; temperature?: number }
   ): Promise<string> {
     if (this.readyModelId !== this.currentModelId) {
-      return Promise.reject(new Error('The local Qwen runtime is still loading. Wait for Ready offline before sending a prompt.'));
+      return Promise.reject(new Error('The Qwen 1.5B CPU/WASM runtime is still loading. Wait for Ready offline before sending a prompt.'));
     }
     let worker: Worker;
     try { worker = this.ensureWorker(); } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error('Unable to start Qwen worker.'));
+      return Promise.reject(error instanceof Error ? error : new Error('Unable to start the Qwen worker.'));
     }
     if (this.activeGen) return Promise.reject(new Error('A local Qwen response is already running.'));
 
@@ -249,7 +192,7 @@ export class LocalLlmBridge {
     return new Promise((resolve, reject) => {
       this.activeGen = {
         requestId, text: '', onToken, resolve, reject, messages,
-        maxNewTokens: options?.maxNewTokens ?? 192,
+        maxNewTokens: Math.min(options?.maxNewTokens ?? 192, 256),
         temperature: options?.temperature ?? 0.2,
         sent: false,
       };
@@ -267,6 +210,5 @@ export class LocalLlmBridge {
     this.failActiveGeneration('Cairn closed the local AI runtime.');
     if (this.worker) { this.worker.terminate(); this.worker = null; }
     this.readyModelId = null;
-    this.activeBackend = null;
   }
 }
