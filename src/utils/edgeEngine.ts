@@ -149,10 +149,11 @@ export function chunkDocumentPages(
 }
 
 function charTrigrams(text: string): Set<string> {
-  const clean = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  const clean = text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const chars = Array.from(clean);
   const grams = new Set<string>();
-  for (let i = 0; i <= clean.length - 3; i++) {
-    grams.add(clean.slice(i, i + 3));
+  for (let i = 0; i <= chars.length - 3; i++) {
+    grams.add(chars.slice(i, i + 3).join(''));
   }
   return grams;
 }
@@ -403,7 +404,7 @@ export function detectConversationalIntent(query: string): 'greeting' | 'identit
 
 function splitSentences(text: string): string[] {
   return text
-    .split(/(?<=[.!?])\s+|\n+/)
+    .split(/(?<=[.!?।])\s+|\n+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 18);
 }
@@ -677,7 +678,7 @@ export function analyzeDocumentsLocally(
       }
       const hasMetrics = extractKeyMetrics(s, 2).length > 0 ? 0.5 : 0;
       const riskBonus =
-        intent === 'risks' && /\b(risk|warning|throttl|fail|unencrypt|tamper|drop|severed)\b/i.test(s)
+        intent === 'risks' && /\b(risk|warning|throttl|fail|unencrypt|tamper|drop|severed)\b|ঝুঁকি|সতর্কতা|ব্যর্থতা|নিরাপত্তা|সমস্যা/i.test(s)
           ? 1.5
           : 0;
       candidateSentences.push({

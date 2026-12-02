@@ -67,6 +67,41 @@ test('tokenize normalizes plurals and strips stop words', () => {
   assert.equal(tokens.includes('what'), false);
 });
 
+test('tokenize preserves Bengali words and removes common Bengali stop words', () => {
+  const tokens = tokenize('ডকুমেন্টের ঝুঁকি এবং নিরাপত্তা সমস্যা কী?');
+  assert.ok(tokens.includes('ডকুমেন্টের'));
+  assert.ok(tokens.includes('ঝুঁকি'));
+  assert.ok(tokens.includes('নিরাপত্তা'));
+  assert.ok(tokens.includes('সমস্যা'));
+  assert.equal(tokens.includes('এবং'), false);
+});
+
+test('Bengali document queries retrieve matching passages and classify intent', () => {
+  const banglaDoc: VaultDocument = {
+    ...mockDocs[0],
+    id: 'doc-bn',
+    name: 'নিরাপত্তা প্রতিবেদন.pdf',
+    pages: [{
+      pageNumber: 1,
+      label: 'পৃষ্ঠা ১',
+      text: 'এই নথিতে নিরাপত্তা ঝুঁকি এবং তথ্য ফাঁসের সমস্যা বর্ণনা করা হয়েছে।',
+    }],
+  };
+  const chunks = chunkDocumentPages(
+    banglaDoc.id,
+    banglaDoc.name,
+    banglaDoc.format,
+    banglaDoc.pages
+  );
+  const scored = scoreChunksBM25('নিরাপত্তা ঝুঁকি', chunks, 2);
+  assert.equal(scored[0]?.chunk.documentId, 'doc-bn');
+  assert.ok(scored[0]?.score > 0);
+  assert.equal(classifyIntent('নথির সারাংশ দাও'), 'summary');
+  assert.equal(classifyIntent('দুটি রিপোর্টের তুলনা করো'), 'comparison');
+  assert.equal(classifyIntent('কত খরচ হয়েছে?'), 'metrics');
+  assert.equal(classifyIntent('নিরাপত্তার ঝুঁকি কী?'), 'risks');
+});
+
 test('chunkDocumentPages preserves page labels and overlapping chunks without mid-word cuts', () => {
   const chunks = chunkDocumentPages('doc-1', 'Resilience.pdf', 'pdf', mockDocs[0].pages, 90, 20);
   assert.ok(chunks.length >= 2);
