@@ -168,7 +168,9 @@ export default function App() {
         loading = false;
         ready = true;
         setStatusError(null);
-        setNeuralStatusMessage(`Qwen 3B connected · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · saved for future offline launches`);
+        setNeuralStatusMessage(
+          `Qwen 3B runtime ready · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · model cache enabled. The first prompt may take longer while the runtime initializes; later prompts reuse the loaded model.`
+        );
       }
       if (evt.status === 'error') {
         loading = false;
