@@ -9,11 +9,138 @@ import { QWEN_MODEL_ID } from '../types/workspace';
 // Keep model files in persistent browser Cache Storage across app launches.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+env.useWasmCache = true;
 if (env.backends.onnx.wasm) {
   env.backends.onnx.wasm.simd = true;
   // 0 lets ONNX Runtime choose the supported thread count automatically
   // (up to its browser default cap); COOP/COEP headers enable safe WASM threads.
   env.backends.onnx.wasm.numThreads = 0;
+}
+
+const QWEN_Q4_APPROX_BYTES = 3.2 * 1024 * 1024 * 1024;
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 'unknown size';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return value.toFixed(unit >= 2 ? 2 : 0) + ' ' + units[unit];
+}
+
+async function prepareModelStorage(): Promise<void> {
+  try {
+    const storage = self.navigator.storage;
+    if (!storage) return;
+
+    // Ask Chromium/Electron to keep the model cache between launches.
+    // Failure is non-fatal: the pipeline can still continue.
+    if (typeof storage.persist === 'function') {
+      await storage.persist().catch(() => false);
+    }
+
+    if (typeof storage.estimate !== 'function') return;
+    const estimate = await storage.estimate();
+    const available =
+      typeof estimate.quota === 'number' && typeof estimate.usage === 'number'
+        ? Math.max(0, estimate.quota - estimate.usage)
+        : null;
+
+    if (available !== null && available < QWEN_Q4_APPROX_BYTES) {
+      self.postMessage({
+        type: 'status',
+        message:
+          'Storage reports about ' + formatBytes(available) + ' available. ' +
+          'The Qwen 3B Q4 model files can require about 3.2 GB on first download. ' +
+          'Continuing so already-cached files can still be reused.',
+        progress: 0,
+      });
+    }
+  } catch {
+    // Storage estimates and persistence are advisory only.
+  }
+}
+
+type ModelProgressInfo = {
+  status?: string;
+  file?: string;
+  progress?: number;
+  loaded?: number;
+  total?: number;
+};
+
+function createModelProgressHandler() {
+  let lastOverallProgress = 0;
+  const perFileProgress = new Map<string, { loaded?: number; total?: number }>();
+
+  return (info: ModelProgressInfo) => {
+    const fileName = info.file?.split('/').pop() || 'model files';
+
+    if (info.status === 'progress_total' && typeof info.progress === 'number') {
+      lastOverallProgress = Math.max(
+        lastOverallProgress,
+        Math.min(89, Math.round(info.progress * 0.89))
+      );
+      self.postMessage({
+        type: 'progress',
+        progress: lastOverallProgress,
+        file: fileName,
+        message: 'Downloading and caching Qwen model files (' + info.progress.toFixed(1) + '%)',
+      });
+      return;
+    }
+
+    if (info.status === 'progress' && info.file) {
+      perFileProgress.set(info.file, {
+        loaded: info.loaded,
+        total: info.total,
+      });
+      const loaded = info.loaded;
+      const total = info.total;
+      const detail =
+        typeof loaded === 'number' && typeof total === 'number' && total > 0
+          ? formatBytes(loaded) + ' / ' + formatBytes(total)
+          : (typeof info.progress === 'number' ? info.progress.toFixed(1) + '%' : 'downloading');
+      self.postMessage({
+        type: 'progress',
+        progress: lastOverallProgress,
+        file: fileName,
+        message: 'Downloading ' + fileName + ' · ' + detail,
+      });
+      return;
+    }
+
+    if (info.status === 'done' && info.file) {
+      perFileProgress.set(info.file, {
+        loaded: info.total ?? info.loaded,
+        total: info.total ?? info.loaded,
+      });
+      self.postMessage({
+        type: 'progress',
+        progress: lastOverallProgress,
+        file: fileName,
+        message: 'Cached ' + fileName,
+      });
+      return;
+    }
+
+    if (info.status === 'ready') {
+      self.postMessage({
+        type: 'status',
+        message: 'Model files are available. Initializing the inference runtime...',
+        progress: Math.max(lastOverallProgress, 90),
+      });
+    } else if (info.status === 'initiate' || info.status === 'download') {
+      self.postMessage({
+        type: 'status',
+        message: 'Preparing ' + fileName + ' download or cache lookup...',
+        progress: lastOverallProgress,
+      });
+    }
+  };
 }
 
 type WorkerRequest =
@@ -96,11 +223,11 @@ function announceWebGpuFallback(reason: string, requestId?: string): void {
 
 async function loadQwenWithWasm(
   modelId: string,
-  onProgress: (info: { status?: string; file?: string; progress?: number }) => void
+  onProgress: (info: ModelProgressInfo) => void
 ): Promise<void> {
   self.postMessage({
     type: 'status',
-    message: 'WebGPU is unavailable or failed its test. Switching to CPU/WASM...',
+    message: 'Loading cached Qwen 3B weights into the CPU/WASM runtime...',
     progress: 90,
   });
 
@@ -110,12 +237,9 @@ async function loadQwenWithWasm(
     progress_callback: onProgress,
   });
 
-  // A one-token smoke test verifies the runtime before the UI reports Ready.
-  await loaded(
-    [{ role: 'user', content: 'Reply with OK.' }],
-    { max_new_tokens: 1, do_sample: false }
-  );
-
+  // Pipeline creation resolves only after model files and the ONNX session
+  // are initialized. Avoid a hidden test-token generation here: on 8 GB
+  // machines it can take a long time and makes a completed download look stuck.
   generator = loaded;
   loadedModelId = modelId;
   activeBackend = 'wasm';
@@ -158,24 +282,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
       await removeLegacyModelCacheEntries();
 
-      const progressMap = new Map<string, number>();
-      const onProgress = (info: {
-        status?: string;
-        file?: string;
-        progress?: number;
-      }) => {
-        if (typeof info.progress !== 'number' || !info.file) return;
-        progressMap.set(info.file, info.progress);
-        const values = Array.from(progressMap.values());
-        const average =
-          values.reduce((sum, value) => sum + value, 0) /
-          Math.max(1, values.length);
-        self.postMessage({
-          type: 'progress',
-          progress: Math.min(99, Math.round(average)),
-          file: info.file,
-        });
-      };
+      await prepareModelStorage();
+      const onProgress = createModelProgressHandler();
 
       if (msg.backend !== 'wasm') {
         const supported = await hasWebGpuAdapter();
@@ -197,13 +305,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             progress_callback: onProgress,
           });
 
-          // Do not declare GPU Ready based on adapter detection alone.
-          // Run a real inference before exposing this backend to chat.
-          await gpuGenerator(
-            [{ role: 'user', content: 'Reply with OK.' }],
-            { max_new_tokens: 1, do_sample: false }
-          );
-
+          // Session initialization is enough to expose Ready. The user's
+          // first real prompt validates GPU execution; if it fails, the bridge
+          // safely retries that exact prompt on a fresh WASM worker.
           generator = gpuGenerator;
           loadedModelId = msg.modelId;
           activeBackend = 'webgpu';
@@ -226,9 +330,13 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
     } catch (error) {
       generator = null;
       loadedModelId = null;
+      const rawMessage = errorMessage(error);
+      const isMemoryError = /out of memory|memory allocation|allocation failed|cannot allocate|oom|array buffer allocation/i.test(rawMessage);
       self.postMessage({
         type: 'error',
-        error: errorMessage(error),
+        error: isMemoryError
+          ? 'Qwen 3B model files downloaded, but this device ran out of available memory while preparing the runtime. Close other apps and retry. Cairn keeps the cached model files, so it should not need to download them again.'
+          : rawMessage,
       });
     }
     return;
@@ -299,6 +407,15 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             : typeof finalMessage?.content === 'string'
               ? finalMessage.content.trim()
               : '';
+      }
+
+      if (!finalText) {
+        self.postMessage({
+          type: 'gen-error',
+          requestId: msg.requestId,
+          error: 'The model session loaded, but Qwen returned no text. Retry once; if it repeats, check the runtime error details.',
+        });
+        return;
       }
 
       self.postMessage({
