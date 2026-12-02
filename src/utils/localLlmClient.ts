@@ -34,7 +34,6 @@ export class LocalLlmBridge {
   private onState: (event: LocalLlmStateEvent) => void;
   private currentModelId: AiEngineId = QWEN_MODEL_ID;
   private readyModelId: AiEngineId | null = null;
-  private activeBackend: 'webgpu' | null = null;
   private activeGen: ActiveGeneration | null = null;
 
   constructor(onState: (event: LocalLlmStateEvent) => void) {
@@ -43,7 +42,6 @@ export class LocalLlmBridge {
 
   private reportError(message: string) {
     this.readyModelId = null;
-    this.activeBackend = null;
     this.onState({
       status: 'error',
       modelId: this.currentModelId,
@@ -128,7 +126,6 @@ export class LocalLlmBridge {
         });
       } else if (msg.type === 'ready') {
         this.readyModelId = msg.modelId as AiEngineId;
-        this.activeBackend = msg.backend;
         this.onState({
           status: 'ready',
           modelId: this.readyModelId,
@@ -164,7 +161,7 @@ export class LocalLlmBridge {
     worker.addEventListener('messageerror', () => {
       this.handleWorkerFailure(
         worker,
-        'The local AI worker returned an unreadable message and was restarted.'
+        'The local AI worker returned an unreadable message and was stopped. Retry to start it again.'
       );
     });
 
@@ -179,7 +176,6 @@ export class LocalLlmBridge {
       this.worker = null;
     }
 
-    this.activeBackend = null;
     this.currentModelId = modelId;
     this.readyModelId = null;
     this.onState({

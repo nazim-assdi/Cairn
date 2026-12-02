@@ -5,11 +5,11 @@ import {
   TextStreamer,
 } from '@huggingface/transformers';
 import { QWEN_MODEL_ID } from '../types/workspace';
+import { getLocalModelRuntimeError } from '../utils/localLlmErrors';
 
 // Keep model files in persistent browser Cache Storage across app launches.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-env.useWasmCache = true;
 const QWEN_Q4_APPROX_BYTES = 3.2 * 1024 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
@@ -175,15 +175,6 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
   await legacyCacheCleanup;
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string' && error) return error;
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return 'Unknown local model runtime error';
-  }
-}
 
 async function hasWebGpuAdapter(): Promise<boolean> {
   try {
@@ -231,52 +222,42 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       await prepareModelStorage();
       const onProgress = createModelProgressHandler();
 
-      {
-        const supported = await hasWebGpuAdapter();
-        if (!supported) {
+      const supported = await hasWebGpuAdapter();
+      if (!supported) {
           throw new Error('WebGPU is unavailable. Cairn requires WebGPU; CPU/WASM fallback is disabled. Update your GPU driver or use a WebGPU-compatible browser/device.');
         }
 
-        try {
-          self.postMessage({
-            type: 'status',
-            message: 'Testing Qwen 3B on WebGPU...',
-            progress: 2,
-          });
+      self.postMessage({
+        type: 'status',
+        message: 'Testing Qwen 3B on WebGPU...',
+        progress: 2,
+      });
 
-          const gpuGenerator = await pipeline('text-generation', msg.modelId, {
-            dtype: 'q4',
-            device: 'webgpu',
-            progress_callback: onProgress,
-          });
+      const gpuGenerator = await pipeline('text-generation', msg.modelId, {
+        dtype: 'q4',
+        device: 'webgpu',
+        progress_callback: onProgress,
+      });
 
-          // Session initialization is enough to expose Ready. Generation errors
-          // are reported directly; Cairn never falls back to CPU/WASM.
-          generator = gpuGenerator;
-          loadedModelId = msg.modelId;
-          activeBackend = 'webgpu';
-          self.postMessage({
-            type: 'ready',
-            modelId: msg.modelId,
-            backend: 'webgpu',
-          });
-          return;
+      // Session initialization is enough to expose Ready. Generation errors
+      // are reported directly; Cairn never falls back to CPU/WASM.
+      generator = gpuGenerator;
+      loadedModelId = msg.modelId;
+      activeBackend = 'webgpu';
+      self.postMessage({
+        type: 'ready',
+        modelId: msg.modelId,
+        backend: 'webgpu',
+      });
+      return;
         } catch (error) {
-          // Report GPU initialization failure without trying another backend.
-          throw error;
-        }
-      }
-
     } catch (error) {
       generator = null;
       loadedModelId = null;
-      const rawMessage = errorMessage(error);
-      const isMemoryError = /out of memory|memory allocation|allocation failed|cannot allocate|oom|array buffer allocation/i.test(rawMessage);
+      const runtimeMessage = getLocalModelRuntimeError(error);
       self.postMessage({
         type: 'error',
-        error: isMemoryError
-          ? 'Qwen 3B model files downloaded, but this device ran out of available memory while preparing the runtime. Close other apps and retry. Cairn keeps the cached model files, so it should not need to download them again.'
-          : rawMessage,
+        error: runtimeMessage,
       });
     }
     return;
@@ -371,7 +352,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       self.postMessage({
         type: 'gen-error',
         requestId: msg.requestId,
-        error: errorMessage(error),
+        error: getLocalModelRuntimeError(error),
       });
     }
   }
