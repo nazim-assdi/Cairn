@@ -10,13 +10,6 @@ import { QWEN_MODEL_ID } from '../types/workspace';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = true;
-if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.simd = true;
-  // 0 lets ONNX Runtime choose the supported thread count automatically
-  // (up to its browser default cap); COOP/COEP headers enable safe WASM threads.
-  env.backends.onnx.wasm.numThreads = 0;
-}
-
 const QWEN_Q4_APPROX_BYTES = 3.2 * 1024 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
@@ -135,7 +128,7 @@ function createModelProgressHandler() {
 }
 
 type WorkerRequest =
-  | { type: 'load'; modelId: string; backend?: 'auto' | 'wasm' }
+  | { type: 'load'; modelId: string; backend?: 'webgpu' }
   | {
       type: 'generate';
       requestId: string;
@@ -147,7 +140,7 @@ type WorkerRequest =
 
 let loadedModelId: string | null = null;
 let generator: any = null;
-let activeBackend: 'webgpu' | 'wasm' = 'wasm';
+let activeBackend: 'webgpu' = 'webgpu';
 const stoppingCriteria = new InterruptableStoppingCriteria();
 
 let legacyCacheCleanup: Promise<void> | null = null;
@@ -204,43 +197,6 @@ async function hasWebGpuAdapter(): Promise<boolean> {
   }
 }
 
-function announceWebGpuFallback(reason: string, requestId?: string): void {
-  self.postMessage({
-    type: 'fallback',
-    reason,
-    requestId,
-  });
-}
-
-async function loadQwenWithWasm(
-  modelId: string,
-  onProgress: (info: ModelProgressInfo) => void
-): Promise<void> {
-  self.postMessage({
-    type: 'status',
-    message: 'Loading cached Qwen 3B weights into the CPU/WASM runtime...',
-    progress: 90,
-  });
-
-  const loaded = await pipeline('text-generation', modelId, {
-    dtype: 'q4',
-    device: 'wasm',
-    progress_callback: onProgress,
-  });
-
-  // Pipeline creation resolves only after model files and the ONNX session
-  // are initialized. Avoid a hidden test-token generation here: on 8 GB
-  // machines it can take a long time and makes a completed download look stuck.
-  generator = loaded;
-  loadedModelId = modelId;
-  activeBackend = 'wasm';
-  self.postMessage({
-    type: 'ready',
-    modelId,
-    backend: 'wasm',
-  });
-}
-
 self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
@@ -260,8 +216,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         return;
       }
 
-      // Each worker owns one runtime. Switching providers is done by the
-      // bridge terminating this worker and creating a fresh worker.
+      // This worker owns the single WebGPU runtime. No provider switching is supported.
       if (generator) {
         throw new Error('The local model worker must be restarted before changing runtime.');
       }
@@ -276,11 +231,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       await prepareModelStorage();
       const onProgress = createModelProgressHandler();
 
-      if (msg.backend !== 'wasm') {
+      {
         const supported = await hasWebGpuAdapter();
         if (!supported) {
-          announceWebGpuFallback('No compatible WebGPU adapter was found.');
-          return;
+          throw new Error('WebGPU is unavailable. Cairn requires WebGPU; CPU/WASM fallback is disabled. Update your GPU driver or use a WebGPU-compatible browser/device.');
         }
 
         try {
@@ -296,9 +250,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             progress_callback: onProgress,
           });
 
-          // Session initialization is enough to expose Ready. The user's
-          // first real prompt validates GPU execution; if it fails, the bridge
-          // safely retries that exact prompt on a fresh WASM worker.
+          // Session initialization is enough to expose Ready. Generation errors
+          // are reported directly; Cairn never falls back to CPU/WASM.
           generator = gpuGenerator;
           loadedModelId = msg.modelId;
           activeBackend = 'webgpu';
@@ -309,15 +262,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           });
           return;
         } catch (error) {
-          // Do not call pipeline.dispose() here. A failed WebGPU runtime can
-          // leave a stale device reference in the worker. The bridge terminates
-          // this worker and starts a clean WASM worker instead.
-          announceWebGpuFallback(errorMessage(error));
-          return;
+          // Report GPU initialization failure without trying another backend.
+          throw error;
         }
       }
 
-      await loadQwenWithWasm(msg.modelId, onProgress);
     } catch (error) {
       generator = null;
       loadedModelId = null;
@@ -418,12 +367,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       if (flushTimer !== null) {
         clearTimeout(flushTimer);
         flushTimer = null;
-      }
-      if (activeBackend === 'webgpu') {
-        // Preserve the pending prompt in the bridge; it will be replayed once
-        // on a fresh WASM worker after this GPU worker is terminated.
-        announceWebGpuFallback(errorMessage(error), msg.requestId);
-        return;
       }
       self.postMessage({
         type: 'gen-error',

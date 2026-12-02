@@ -3,7 +3,7 @@ import { AiEngineId, NeuralModelStatus, QWEN_MODEL_ID } from '../types/workspace
 export interface LocalLlmStateEvent {
   status: NeuralModelStatus;
   modelId: AiEngineId;
-  backend?: 'webgpu' | 'wasm';
+  backend?: 'webgpu';
   progress: number;
   message?: string;
 }
@@ -11,14 +11,11 @@ export interface LocalLlmStateEvent {
 type WorkerOutMessage =
   | { type: 'status'; message: string; progress: number }
   | { type: 'progress'; progress: number; file?: string; message?: string }
-  | { type: 'ready'; modelId: string; backend: 'webgpu' | 'wasm' }
-  | { type: 'fallback'; reason: string; requestId?: string }
+  | { type: 'ready'; modelId: string; backend: 'webgpu' }
   | { type: 'error'; error: string }
   | { type: 'token'; requestId: string; text: string }
   | { type: 'done'; requestId: string; text: string }
   | { type: 'gen-error'; requestId: string; error: string };
-
-type BackendPreference = 'auto' | 'wasm';
 
 interface ActiveGeneration {
   requestId: string;
@@ -37,8 +34,7 @@ export class LocalLlmBridge {
   private onState: (event: LocalLlmStateEvent) => void;
   private currentModelId: AiEngineId = QWEN_MODEL_ID;
   private readyModelId: AiEngineId | null = null;
-  private backendPreference: BackendPreference = 'auto';
-  private activeBackend: 'webgpu' | 'wasm' | null = null;
+  private activeBackend: 'webgpu' | null = null;
   private activeGen: ActiveGeneration | null = null;
 
   constructor(onState: (event: LocalLlmStateEvent) => void) {
@@ -86,64 +82,11 @@ export class LocalLlmBridge {
     }
   }
 
-  private switchToWasm(worker: Worker, reason: string, requestId?: string) {
-    if (this.worker !== worker) return;
-
-    if (this.backendPreference === 'wasm') {
-      worker.terminate();
-      this.worker = null;
-      const message = 'Qwen CPU/WASM fallback failed: ' + reason;
-      this.reportError(message);
-      this.failActiveGeneration(message);
-      return;
-    }
-
-    if (requestId && this.activeGen && this.activeGen.requestId !== requestId) {
-      this.failActiveGeneration('The WebGPU worker failed while another request was active.');
-    } else if (this.activeGen) {
-      // Keep the original Promise alive and replay this prompt once on WASM.
-      this.activeGen.text = '';
-      this.activeGen.sent = false;
-    }
-
-    this.backendPreference = 'wasm';
-    this.readyModelId = null;
-    this.activeBackend = null;
-    worker.terminate();
-    this.worker = null;
-
-    this.onState({
-      status: 'loading',
-      modelId: this.currentModelId,
-      progress: 90,
-      message: 'WebGPU failed its runtime test. Switching to a clean CPU/WASM worker...',
-    });
-
-    try {
-      const fallbackWorker = this.ensureWorker();
-      fallbackWorker.postMessage({
-        type: 'load',
-        modelId: this.currentModelId,
-        backend: 'wasm',
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to start CPU/WASM fallback.';
-      this.reportError(message);
-      this.failActiveGeneration(message);
-    }
-  }
-
   private handleWorkerFailure(worker: Worker, message: string) {
     if (this.worker !== worker) return;
-    if (this.backendPreference === 'auto') {
-      this.switchToWasm(worker, message);
-      return;
-    }
-
     worker.terminate();
     this.worker = null;
-    this.reportError(message);
+    this.reportError('WebGPU worker stopped. CPU/WASM fallback is disabled. ' + message);
     this.failActiveGeneration(message);
   }
 
@@ -167,9 +110,7 @@ export class LocalLlmBridge {
       if (this.worker !== worker) return;
       const msg = event.data;
 
-      if (msg.type === 'fallback') {
-        this.switchToWasm(worker, msg.reason, msg.requestId);
-      } else if (msg.type === 'status') {
+      if (msg.type === 'status') {
         this.onState({
           status: 'loading',
           modelId: this.currentModelId,
@@ -195,8 +136,6 @@ export class LocalLlmBridge {
           progress: 100,
           message: 'Ready offline (' + msg.backend.toUpperCase() + ')',
         });
-        // If a WebGPU generation failed, transparently replay it after the
-        // clean WASM worker has passed its own load and smoke test.
         this.sendActiveGeneration(worker);
       } else if (msg.type === 'error') {
         this.readyModelId = null;
@@ -240,7 +179,6 @@ export class LocalLlmBridge {
       this.worker = null;
     }
 
-    this.backendPreference = 'auto';
     this.activeBackend = null;
     this.currentModelId = modelId;
     this.readyModelId = null;
@@ -248,14 +186,14 @@ export class LocalLlmBridge {
       status: 'loading',
       modelId,
       progress: 1,
-      message: 'Checking WebGPU, then CPU/WASM if needed...',
+      message: 'Checking WebGPU only. CPU/WASM fallback is disabled.',
     });
 
     try {
       this.ensureWorker().postMessage({
         type: 'load',
         modelId,
-        backend: 'auto',
+        backend: 'webgpu',
       });
     } catch (error) {
       this.reportError(
@@ -310,7 +248,7 @@ export class LocalLlmBridge {
       try {
         this.worker.postMessage({ type: 'interrupt' });
       } catch {
-        // The worker may be shutting down during a provider fallback.
+        // The worker may be shutting down.
       }
     }
   }
