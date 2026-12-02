@@ -12,7 +12,7 @@ export function getLocalModelRuntimeError(error: unknown, backend: LocalRuntimeB
   }
 
   const isMemoryAllocationFailure =
-    /out of memory|memory allocation|allocation failed|cannot allocate|failed to allocate|oom|array buffer allocation|std::bad_alloc|bad_alloc|error_code:\\s*6/i.test(message);
+    /out of memory|memory allocation|allocation failed|cannot allocate|failed to allocate|oom|array buffer allocation|std::bad_alloc|bad_alloc|error_code:\s*6/i.test(message);
 
   if (isMemoryAllocationFailure && backend === 'wasm') {
     return (

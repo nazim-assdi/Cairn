@@ -514,7 +514,7 @@ export default function App() {
           content: message,
           createdAt: Date.now() + 1,
           intent: 'general',
-          engineLabel: 'Qwen 2.5 Coder 3B',
+          engineLabel: activeRuntimeLabel,
         },
       ]);
       return;
@@ -561,7 +561,7 @@ export default function App() {
           suggestedFollowUps: ['Make it shorter', 'Write an email summary'],
           intent: 'general',
           scopedDocNames: selectedDocs.map((d) => d.name),
-          engineLabel: 'Qwen 2.5 Coder 3B',
+          engineLabel: activeRuntimeLabel,
         },
       ]);
       return;
@@ -578,7 +578,7 @@ export default function App() {
           content: `Local Qwen error: ${message}`,
           createdAt: Date.now() + 1,
           intent: 'general',
-          engineLabel: 'Qwen 2.5 Coder 3B',
+          engineLabel: activeRuntimeLabel,
         },
       ]);
       return;

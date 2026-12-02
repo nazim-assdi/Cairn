@@ -498,7 +498,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   Private offline AI, document analysis, and media synthesis
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Chat privately on-device with the single automatic Qwen 2.5 Coder 3B model. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
+                  Chat privately on-device with a hybrid Qwen Coder runtime: Qwen 3B on compatible GPUs or a compact Qwen 1.5B model on CPU. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
                 </p>
               </div>
 
@@ -906,7 +906,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             <article className="rounded-lg bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800 p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span className="font-semibold text-teal-800 dark:text-teal-300">
-                  Qwen 2.5 Coder 3B (streaming locally)
+                  Qwen 2.5 Coder hybrid runtime (streaming locally)
                 </span>
                 <button
                   type="button"
