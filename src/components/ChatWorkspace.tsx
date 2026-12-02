@@ -381,11 +381,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100">
               <Cpu className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-              <span>Qwen 2.5 Coder 3B</span>
+              <span>Qwen 2.5 Coder · Hybrid</span>
             </div>
             {neuralStatus === 'error' && (
               <button type="button" onClick={onRetryModel} className="px-2.5 py-1 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer">
-                Retry WebGPU Model
+                Retry Local Model
               </button>
             )}
 
@@ -456,10 +456,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           <span className="truncate">
             {neuralStatusMessage ||
               (neuralStatus === 'ready'
-                ? 'Qwen 3B ready · saved offline model connected'
+                ? 'Qwen runtime ready · saved offline model connected'
                 : neuralStatus === 'loading'
-                  ? 'Downloading or reconnecting to Qwen 3B...'
-                  : 'Qwen 3B is waiting for its automatic download')}
+                  ? 'Downloading or reconnecting to the local Qwen model...'
+                  : 'Local Qwen model is waiting for its automatic download')}
           </span>
           <span className="text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0">
             {activePersona.label} · temp {aiSettings.temperature.toFixed(2)}

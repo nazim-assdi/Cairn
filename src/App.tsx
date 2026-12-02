@@ -122,6 +122,7 @@ export default function App() {
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
   const [neuralStatusMessage, setNeuralStatusMessage] = useState('');
+  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Qwen 2.5 Coder');
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadInitialAiSettings());
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -168,14 +169,15 @@ export default function App() {
         loading = false;
         ready = true;
         setStatusError(null);
+        setActiveRuntimeLabel(evt.runtimeLabel || 'Qwen 2.5 Coder');
         setNeuralStatusMessage(
-          `Qwen 3B runtime ready · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · model cache enabled. The first prompt may take longer while the runtime initializes; later prompts reuse the loaded model.`
+          `${evt.runtimeLabel || 'Qwen 2.5 Coder'} ready · ${evt.backend?.toUpperCase() ?? 'LOCAL'} · saved model cache enabled.`
         );
       }
       if (evt.status === 'error') {
         loading = false;
         ready = false;
-        setStatusError(evt.message || 'Qwen 3B could not be loaded.');
+        setStatusError(evt.message || 'The local Qwen model could not be loaded.');
       }
     });
     llmBridgeRef.current = bridge;
@@ -186,7 +188,7 @@ export default function App() {
       setStatusError(null);
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Checking saved Qwen 3B files; downloading only if missing...');
+      setNeuralStatusMessage('Checking WebGPU; CPU/WASM mode is available automatically when needed...');
       bridge.loadModel(QWEN_MODEL_ID);
     };
 
@@ -482,10 +484,10 @@ export default function App() {
 
     if (neuralStatus !== 'ready' || !llmBridgeRef.current) {
       const message = neuralStatus === 'loading'
-        ? 'Qwen 3B is downloading or reconnecting to its saved local files. Please wait for Ready offline.'
+        ? 'The local Qwen model is downloading or loading from its saved cache. Please wait for Ready offline.'
         : neuralStatus === 'error'
-          ? `${neuralStatusMessage || 'Qwen 3B could not start on WebGPU.'} Use Retry model after addressing this error.`
-          : 'Qwen 3B is not ready. Connect to the internet for its first download; a saved model will load automatically when Cairn starts.';
+          ? `${neuralStatusMessage || 'The local Qwen runtime could not start.'} Use Retry Local Model after addressing this error.`
+          : 'The local Qwen model is not ready. Connect to the internet for its first model download; cached files are reused on later launches.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
@@ -495,14 +497,14 @@ export default function App() {
           content: message,
           createdAt: Date.now() + 1,
           intent: 'general',
-          engineLabel: 'Qwen 2.5 Coder 3B',
+          engineLabel: activeRuntimeLabel,
         },
       ]);
       return;
     }
 
     if (attachments && attachments.length > 0) {
-      const message = 'Qwen 2.5 Coder 3B is a text-and-code model and cannot inspect image pixels. Remove the image attachment and send the text prompt.';
+      const message = 'Qwen 2.5 Coder is a text-and-code model and cannot inspect image pixels. Remove the image attachment and send the text prompt.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
@@ -566,14 +568,14 @@ export default function App() {
     } catch (error) {
       setStreamingText(null);
       setIsGenerating(false);
-      const message = error instanceof Error ? error.message : 'Qwen 3B generation failed.';
+      const message = error instanceof Error ? error.message : 'Local Qwen generation failed.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
         {
           id: `msg-a-${Date.now() + 1}`,
           role: 'assistant',
-          content: `Qwen 3B error: ${message}`,
+          content: `Local Qwen error: ${message}`,
           createdAt: Date.now() + 1,
           intent: 'general',
           engineLabel: 'Qwen 2.5 Coder 3B',
