@@ -11,6 +11,9 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 if (env.backends.onnx.wasm) {
   env.backends.onnx.wasm.simd = true;
+  // 0 lets ONNX Runtime choose the supported thread count automatically
+  // (up to its browser default cap); COOP/COEP headers enable safe WASM threads.
+  env.backends.onnx.wasm.numThreads = 0;
 }
 
 type WorkerRequest =
@@ -268,7 +271,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           accumulated += text;
           pendingText += text;
           if (flushTimer === null) {
-            flushTimer = setTimeout(flushStream, 40);
+            flushTimer = setTimeout(flushStream, 24);
           }
         },
       });
@@ -278,6 +281,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         max_new_tokens: msg.maxNewTokens ?? 192,
         do_sample: temperature > 0.05,
         ...(temperature > 0.05 ? { temperature } : {}),
+        use_cache: true,
         streamer,
         stopping_criteria: [stoppingCriteria],
       });
