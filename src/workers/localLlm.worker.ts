@@ -11,7 +11,12 @@ import { CPU_WASM_SESSION_OPTIONS, selectQwenRuntime } from '../utils/localLlmRu
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = true;
-if (env.backends.onnx.wasm) env.backends.onnx.wasm.simd = true;
+if (env.backends.onnx.wasm) {
+  // Prevent extra WASM worker stacks and duplicated memory pressure on low-RAM PCs.
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.simd = true;
+  env.backends.onnx.wasm.proxy = false;
+}
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return 'unknown size';
@@ -107,7 +112,7 @@ type WorkerRequest =
   | { type: 'interrupt' };
 
 let loadedModelId: string | null = null;
-let runtimeLabel = 'Qwen 2.5 Coder 1.5B · CPU';
+let runtimeLabel = 'Qwen 2.5 Coder 1.5B · Q4F16 CPU';
 let generator: any = null;
 const stoppingCriteria = new InterruptableStoppingCriteria();
 let legacyCacheCleanup: Promise<void> | null = null;
@@ -129,12 +134,18 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
               let url = request.url;
               try { url = decodeURIComponent(url); } catch { /* use original URL */ }
               const isLegacyModel = legacyNames.some((name) => url.includes(name));
-              return isLegacyModel && /model_(?:q4|q4f16)[.]onnx(?:_data)?(?:[?#]|$)/i.test(url);
+              const oldLargeQ4ForActiveModel =
+                url.includes('onnx-community/Qwen2.5-Coder-1.5B-Instruct') &&
+                /model_q4[.]onnx(?:_data)?(?:[?#]|$)/i.test(url);
+              return (
+                (isLegacyModel && /model_(?:q4|q4f16)[.]onnx(?:_data)?(?:[?#]|$)/i.test(url)) ||
+                oldLargeQ4ForActiveModel
+              );
             }).map((request) => cache.delete(request))
           );
         }
       } catch {
-        // Old model cleanup is best-effort; the active 1.5B cache is never matched.
+        // Old model cleanup is best-effort; the active 1.5B Q4F16 cache is never matched.
       }
     })();
   }
@@ -156,7 +167,7 @@ async function loadQwenModel() {
   self.postMessage({
     type: 'status',
     backend: 'wasm',
-    message: 'Starting the single Qwen 2.5 Coder 1.5B Q4 model on CPU/WASM...',
+    message: 'Starting the single Qwen 2.5 Coder 1.5B Q4F16 model on CPU/WASM...',
     progress: 2,
   });
   await removeLegacyModelCacheEntries();
@@ -185,7 +196,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
       stoppingCriteria.reset();
       if (msg.modelId !== QWEN_MODEL_ID) {
-        throw new Error('Cairn supports only Qwen 2.5 Coder 1.5B Instruct Q4 on CPU/WASM.');
+        throw new Error('Cairn supports only Qwen 2.5 Coder 1.5B Instruct Q4F16 on CPU/WASM.');
       }
       await loadQwenModel();
     } catch (error) {
@@ -200,7 +211,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   }
   if (msg.type === 'generate') {
     if (!generator || loadedModelId === null) {
-      self.postMessage({ type: 'gen-error', requestId: msg.requestId, error: 'The Qwen 1.5B model is not loaded. Wait for Ready offline.' });
+      self.postMessage({ type: 'gen-error', requestId: msg.requestId, error: 'The Qwen 1.5B Q4F16 model is not loaded. Wait for Ready offline.' });
       return;
     }
     let accumulated = '';

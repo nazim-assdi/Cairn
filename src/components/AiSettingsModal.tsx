@@ -63,7 +63,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
 
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-6">
           <section className="rounded-lg border border-teal-200 dark:border-teal-900 bg-teal-50/70 dark:bg-teal-950/30 p-3.5">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">Qwen 2.5 Coder 1.5B · Q4 ONNX</div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">Qwen 2.5 Coder 1.5B · Q4F16 ONNX</div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">Cairn checks its local cache at startup. It downloads the model only when missing, then reconnects to the saved local copy on later launches.</p>
           </section>
 

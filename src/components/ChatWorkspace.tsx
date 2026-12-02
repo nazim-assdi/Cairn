@@ -498,7 +498,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   Private offline AI, document analysis, and media synthesis
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Chat privately on-device with one Qwen 2.5 Coder 1.5B Q4 model running through CPU/WASM on ordinary computers. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
+                  Chat privately on-device with one Qwen 2.5 Coder 1.5B Q4F16 model running through CPU/WASM on ordinary computers. Analyze PDF, DOCX, and TXT files with cited passages, write code, or synthesize PNG visuals, WAV audio, and WebM video inside one workspace.
                 </p>
               </div>
 

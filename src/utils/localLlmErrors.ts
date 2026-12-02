@@ -16,7 +16,7 @@ export function getLocalModelRuntimeError(error: unknown): string {
 
   if (isMemoryAllocationFailure) {
     return (
-      'The CPU/WASM runtime ran out of available system memory while loading or running the Qwen 1.5B Q4 model. ' +
+      'The CPU/WASM runtime could not reserve enough memory for the Qwen 1.5B model. This can be caused by the WASM memory limit or low free system RAM. ' +
       'Close other applications, browser tabs and large files, then restart Cairn and retry. ' +
       'The model files remain cached. Details: ' + message
     );

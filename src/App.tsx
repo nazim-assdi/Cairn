@@ -117,7 +117,7 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  // Cairn uses one fixed local model: Qwen 2.5 Coder 1.5B Q4 on CPU/WASM.
+  // Cairn uses one fixed local model: Qwen 2.5 Coder 1.5B Q4F16 on CPU/WASM.
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
   const [neuralStatusMessage, setNeuralStatusMessage] = useState('');
@@ -187,7 +187,7 @@ export default function App() {
       setStatusError(null);
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Loading the single Qwen 2.5 Coder 1.5B Q4 CPU/WASM model...');
+      setNeuralStatusMessage('Loading the single Qwen 2.5 Coder 1.5B Q4F16 CPU/WASM model...');
       bridge.loadModel(QWEN_MODEL_ID);
     };
 
