@@ -10,7 +10,7 @@ import { getLocalModelRuntimeError } from '../utils/localLlmErrors';
 // Keep model files in persistent browser Cache Storage across app launches.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-const QWEN_Q4_APPROX_BYTES = 3.2 * 1024 * 1024 * 1024;
+const QWEN_Q4F16_APPROX_BYTES = 2.5 * 1024 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return 'unknown size';
@@ -42,12 +42,12 @@ async function prepareModelStorage(): Promise<void> {
         ? Math.max(0, estimate.quota - estimate.usage)
         : null;
 
-    if (available !== null && available < QWEN_Q4_APPROX_BYTES) {
+    if (available !== null && available < QWEN_Q4F16_APPROX_BYTES) {
       self.postMessage({
         type: 'status',
         message:
           'Storage reports about ' + formatBytes(available) + ' available. ' +
-          'The Qwen 3B Q4 model files can require about 3.2 GB on first download. ' +
+          'The Qwen 3B Q4F16 model files can require about 2.4 GB on first download. ' +
           'Continuing so already-cached files can still be reused.',
         progress: 0,
       });
@@ -235,7 +235,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       });
 
       const gpuGenerator = await pipeline('text-generation', msg.modelId, {
-        dtype: 'q4',
+        dtype: 'q4f16',
         device: 'webgpu',
         progress_callback: createModelProgressHandler(),
       });
@@ -345,10 +345,14 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
+      const runtimeMessage = getLocalModelRuntimeError(error);
+      const isFatalGpuMemoryError = runtimeMessage.startsWith(
+        'WebGPU could not allocate enough GPU/shared memory'
+      );
       self.postMessage({
-        type: 'gen-error',
+        type: isFatalGpuMemoryError ? 'fatal-gen-error' : 'gen-error',
         requestId: msg.requestId,
-        error: getLocalModelRuntimeError(error),
+        error: runtimeMessage,
       });
     }
   }

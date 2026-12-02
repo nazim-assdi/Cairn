@@ -15,7 +15,8 @@ type WorkerOutMessage =
   | { type: 'error'; error: string }
   | { type: 'token'; requestId: string; text: string }
   | { type: 'done'; requestId: string; text: string }
-  | { type: 'gen-error'; requestId: string; error: string };
+  | { type: 'gen-error'; requestId: string; error: string }
+  | { type: 'fatal-gen-error'; requestId: string; error: string };
 
 interface ActiveGeneration {
   requestId: string;
@@ -135,7 +136,10 @@ export class LocalLlmBridge {
         });
         this.sendActiveGeneration(worker);
       } else if (msg.type === 'error') {
-        this.readyModelId = null;
+        if (this.worker === worker) {
+          worker.terminate();
+          this.worker = null;
+        }
         this.reportError(msg.error);
         this.failActiveGeneration(msg.error);
       } else if (msg.type === 'token' && this.activeGen?.requestId === msg.requestId) {
@@ -145,6 +149,15 @@ export class LocalLlmBridge {
         const generation = this.activeGen;
         this.activeGen = null;
         generation.resolve(msg.text);
+      } else if (msg.type === 'fatal-gen-error' && this.activeGen?.requestId === msg.requestId) {
+        const generation = this.activeGen;
+        this.activeGen = null;
+        if (this.worker === worker) {
+          worker.terminate();
+          this.worker = null;
+        }
+        this.reportError(msg.error);
+        generation.reject(new Error(msg.error));
       } else if (msg.type === 'gen-error' && this.activeGen?.requestId === msg.requestId) {
         const generation = this.activeGen;
         this.activeGen = null;

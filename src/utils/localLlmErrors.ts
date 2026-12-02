@@ -23,7 +23,7 @@ export function getLocalModelRuntimeError(error: unknown): string {
 
   if (isMemoryAllocationFailure) {
     return (
-      "WebGPU could not allocate enough GPU/shared memory to create or run Qwen's inference session. " +
+      "WebGPU could not allocate enough GPU/shared memory to create or run Qwen Q4F16 inference session. " +
       'Close GPU-heavy applications and browser tabs, restart Cairn, and retry. ' +
       'Your downloaded model files remain cached. CPU/WASM fallback is disabled. ' +
       'Details: ' + message

@@ -163,3 +163,39 @@ test('rejects a generation error without switching inference backends', async ()
     restoreWorker();
   }
 });
+
+test('terminates the WebGPU worker on fatal GPU memory allocation errors', async () => {
+  installMockWorker();
+  try {
+    const events: any[] = [];
+    const bridge = new LocalLlmBridge((event) => events.push(event));
+    bridge.loadModel(QWEN_MODEL_ID);
+    const worker = MockWorker.instances[0];
+    worker.emit('message', {
+      data: { type: 'ready', modelId: QWEN_MODEL_ID, backend: 'webgpu' },
+    });
+
+    const pending = bridge.generate(
+      [{ role: 'user', content: 'Test allocation failure' }],
+      () => undefined
+    );
+    const request = worker.messages.find((message) => message.type === 'generate');
+    const memoryMessage = 'WebGPU could not allocate enough GPU/shared memory. Details: std::bad_alloc';
+    worker.emit('message', {
+      data: {
+        type: 'fatal-gen-error',
+        requestId: request.requestId,
+        error: memoryMessage,
+      },
+    });
+
+    await assert.rejects(pending, /std::bad_alloc/);
+    assert.equal(worker.terminated, true);
+    assert.equal(MockWorker.instances.length, 1);
+    assert.equal(events.at(-1).status, 'error');
+    assert.match(events.at(-1).message, /GPU\/shared memory/);
+    bridge.dispose();
+  } finally {
+    restoreWorker();
+  }
+});
