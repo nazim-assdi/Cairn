@@ -202,7 +202,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({
           type: 'ready',
           modelId: msg.modelId,
-          backend: activeBackend,
+          backend: 'webgpu',
         });
         return;
       }
@@ -218,46 +218,42 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
 
       await removeLegacyModelCacheEntries();
-
       await prepareModelStorage();
-      const onProgress = createModelProgressHandler();
 
       const supported = await hasWebGpuAdapter();
       if (!supported) {
-          throw new Error('WebGPU is unavailable. Cairn requires WebGPU; CPU/WASM fallback is disabled. Update your GPU driver or use a WebGPU-compatible browser/device.');
-        }
+        throw new Error(
+          'WebGPU is unavailable. Cairn requires WebGPU; CPU/WASM fallback is disabled. ' +
+          'Update your GPU driver or use a WebGPU-compatible browser/device.'
+        );
+      }
 
       self.postMessage({
         type: 'status',
-        message: 'Testing Qwen 3B on WebGPU...',
+        message: 'Initializing Qwen 3B on WebGPU...',
         progress: 2,
       });
 
       const gpuGenerator = await pipeline('text-generation', msg.modelId, {
         dtype: 'q4',
         device: 'webgpu',
-        progress_callback: onProgress,
+        progress_callback: createModelProgressHandler(),
       });
 
-      // Session initialization is enough to expose Ready. Generation errors
-      // are reported directly; Cairn never falls back to CPU/WASM.
+      // Ready means the WebGPU session initialized; first inference still tests execution.
       generator = gpuGenerator;
       loadedModelId = msg.modelId;
-      activeBackend = 'webgpu';
       self.postMessage({
         type: 'ready',
         modelId: msg.modelId,
         backend: 'webgpu',
       });
-      return;
-        } catch (error) {
     } catch (error) {
       generator = null;
       loadedModelId = null;
-      const runtimeMessage = getLocalModelRuntimeError(error);
       self.postMessage({
         type: 'error',
-        error: runtimeMessage,
+        error: getLocalModelRuntimeError(error),
       });
     }
     return;

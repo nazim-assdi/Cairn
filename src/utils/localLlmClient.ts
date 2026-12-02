@@ -256,6 +256,5 @@ export class LocalLlmBridge {
       this.worker = null;
     }
     this.readyModelId = null;
-    this.activeBackend = null;
   }
 }
