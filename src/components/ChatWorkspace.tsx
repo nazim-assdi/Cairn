@@ -385,7 +385,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </div>
             {neuralStatus === 'error' && (
               <button type="button" onClick={onRetryModel} className="px-2.5 py-1 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer">
-                Retry Qwen Download
+                Retry WebGPU Model
               </button>
             )}
 
