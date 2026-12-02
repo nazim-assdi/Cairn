@@ -38,4 +38,4 @@ The current local image renderer draws Canvas/SVG scenes and document graphics. 
 
 ## Security and privacy
 
-The Electron window uses context isolation, sandboxing, and disabled Node integration. The packaged app is served from a restricted `app://cairn` origin; external HTTP(S) links open in the system browser. Ollama's documented default origin allowlist includes `app://*`, so its local API can be used without disabling browser security.
+The Electron window uses context isolation, sandboxing, and disabled Node integration. The packaged app is served from a restricted `app://cairn` origin; external HTTP(S) links open in the system browser.

@@ -178,4 +178,3 @@ export const QWEN_MODEL_ID = 'onnx-community/Qwen2.5-Coder-1.5B-Instruct' as con
 export type AiEngineId = typeof QWEN_MODEL_ID;
 
 export type NeuralModelStatus = 'idle' | 'loading' | 'ready' | 'error';
-export type OllamaStatus = 'unchecked' | 'checking' | 'connected' | 'offline';
