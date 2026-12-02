@@ -164,7 +164,7 @@ export class LocalLlmBridge {
           backend: msg.backend ?? this.activeBackend ?? undefined,
           runtimeLabel: this.runtimeLabel,
           progress: msg.progress,
-          message: msg.message || (msg.file ? 'Loading ' + msg.file.split('/').pop() + ' (' + msg.progress + '%)' : 'Loading model (' + msg.progress + '%)'),
+          message: msg.message || ('file' in msg && msg.file ? 'Loading ' + msg.file.split('/').pop() + ' (' + msg.progress + '%)' : 'Loading model (' + msg.progress + '%)'),
         });
       } else if (msg.type === 'fallback') {
         this.switchToCpu(worker, msg.reason, msg.requestId);
