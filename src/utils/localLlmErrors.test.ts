@@ -22,3 +22,11 @@ test('preserves non-memory runtime errors', () => {
     'No compatible WebGPU adapter found'
   );
 });
+
+
+test('requires shader-f16 support for Q4F16 WebGPU execution', async () => {
+  const { supportsQ4F16WebGpu } = await import('./localLlmErrors');
+  assert.equal(supportsQ4F16WebGpu({ features: { has: (feature) => feature === 'shader-f16' } }), true);
+  assert.equal(supportsQ4F16WebGpu({ features: { has: () => false } }), false);
+  assert.equal(supportsQ4F16WebGpu(null), false);
+});

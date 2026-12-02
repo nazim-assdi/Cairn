@@ -65,7 +65,6 @@ test('requests WebGPU only and reports the GPU backend as ready', () => {
     assert.deepEqual(worker.messages[0], {
       type: 'load',
       modelId: QWEN_MODEL_ID,
-      backend: 'webgpu',
     });
 
     worker.emit('message', {

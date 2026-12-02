@@ -202,7 +202,6 @@ export class LocalLlmBridge {
       this.ensureWorker().postMessage({
         type: 'load',
         modelId,
-        backend: 'webgpu',
       });
     } catch (error) {
       this.reportError(

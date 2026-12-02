@@ -32,3 +32,14 @@ export function getLocalModelRuntimeError(error: unknown): string {
 
   return message;
 }
+
+
+export function supportsQ4F16WebGpu(
+  adapter: { features?: { has: (feature: string) => boolean } } | null | undefined
+): boolean {
+  try {
+    return adapter?.features?.has('shader-f16') === true;
+  } catch {
+    return false;
+  }
+}

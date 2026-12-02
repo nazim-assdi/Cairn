@@ -5,7 +5,7 @@ import {
   TextStreamer,
 } from '@huggingface/transformers';
 import { QWEN_MODEL_ID } from '../types/workspace';
-import { getLocalModelRuntimeError } from '../utils/localLlmErrors';
+import { getLocalModelRuntimeError, supportsQ4F16WebGpu } from '../utils/localLlmErrors';
 
 // Keep model files in persistent browser Cache Storage across app launches.
 env.allowLocalModels = false;
@@ -128,7 +128,7 @@ function createModelProgressHandler() {
 }
 
 type WorkerRequest =
-  | { type: 'load'; modelId: string; backend?: 'webgpu' }
+  | { type: 'load'; modelId: string }
   | {
       type: 'generate';
       requestId: string;
@@ -140,7 +140,6 @@ type WorkerRequest =
 
 let loadedModelId: string | null = null;
 let generator: any = null;
-let activeBackend: 'webgpu' = 'webgpu';
 const stoppingCriteria = new InterruptableStoppingCriteria();
 
 let legacyCacheCleanup: Promise<void> | null = null;
@@ -176,15 +175,15 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
 }
 
 
-async function hasWebGpuAdapter(): Promise<boolean> {
+async function getWebGpuAdapter(): Promise<{ features?: { has: (feature: string) => boolean } } | null> {
   try {
     const nav = self.navigator as Navigator & {
-      gpu?: { requestAdapter: () => Promise<unknown | null> };
+      gpu?: { requestAdapter: () => Promise<{ features?: { has: (feature: string) => boolean } } | null> };
     };
-    if (!nav.gpu) return false;
-    return Boolean(await nav.gpu.requestAdapter());
+    if (!nav.gpu) return null;
+    return await nav.gpu.requestAdapter();
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -220,11 +219,17 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       await removeLegacyModelCacheEntries();
       await prepareModelStorage();
 
-      const supported = await hasWebGpuAdapter();
-      if (!supported) {
+      const adapter = await getWebGpuAdapter();
+      if (!adapter) {
         throw new Error(
-          'WebGPU is unavailable. Cairn requires WebGPU; CPU/WASM fallback is disabled. ' +
-          'Update your GPU driver or use a WebGPU-compatible browser/device.'
+          'No WebGPU adapter is available. Cairn requires a compatible hardware GPU; CPU/WASM fallback is disabled. ' +
+          'Enable graphics acceleration and update your GPU driver.'
+        );
+      }
+      if (!supportsQ4F16WebGpu(adapter)) {
+        throw new Error(
+          'This GPU does not expose the WebGPU shader-f16 feature required by Qwen Q4F16. ' +
+          'Cairn will not download the model or fall back to CPU/WASM. Use a GPU/driver with shader-f16 support.'
         );
       }
 
