@@ -161,7 +161,10 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
               .filter((request) => {
                 let url = request.url;
                 try { url = decodeURIComponent(url); } catch { /* use original URL */ }
-                return legacyNames.some((name) => url.includes(name));
+                return (
+                  legacyNames.some((name) => url.includes(name)) ||
+                  /(?:^|\/)model_q4\.onnx(?:_data)?(?:[?#]|$)/i.test(url)
+                );
               })
               .map((request) => cache.delete(request))
           );
@@ -216,13 +219,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         throw new Error('Cairn supports only the Qwen 2.5 Coder 3B model.');
       }
 
-      await removeLegacyModelCacheEntries();
-      await prepareModelStorage();
-
       const adapter = await getWebGpuAdapter();
       if (!adapter) {
         throw new Error(
-          'No WebGPU adapter is available. Cairn requires a compatible hardware GPU; CPU/WASM fallback is disabled. ' +
+          'No WebGPU adapter is available. Cairn requires a compatible WebGPU adapter; CPU/WASM fallback is disabled. ' +
           'Enable graphics acceleration and update your GPU driver.'
         );
       }
@@ -233,9 +233,14 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         );
       }
 
+      // Clear obsolete Q4 weights only after confirming this GPU can run Q4F16.
+      // This prevents keeping both the old 3.2 GB Q4 cache and the new Q4F16 cache.
+      await removeLegacyModelCacheEntries();
+      await prepareModelStorage();
+
       self.postMessage({
         type: 'status',
-        message: 'Initializing Qwen 3B on WebGPU...',
+        message: 'Initializing Qwen 3B Q4F16 on WebGPU...',
         progress: 2,
       });
 
