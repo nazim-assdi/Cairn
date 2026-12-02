@@ -10,7 +10,7 @@ export interface LocalLlmStateEvent {
 
 type WorkerOutMessage =
   | { type: 'status'; message: string; progress: number }
-  | { type: 'progress'; progress: number; file?: string }
+  | { type: 'progress'; progress: number; file?: string; message?: string }
   | { type: 'ready'; modelId: string; backend: 'webgpu' | 'wasm' }
   | { type: 'fallback'; reason: string; requestId?: string }
   | { type: 'error'; error: string }
@@ -181,9 +181,9 @@ export class LocalLlmBridge {
           status: 'loading',
           modelId: this.currentModelId,
           progress: msg.progress,
-          message: msg.file
+          message: msg.message || (msg.file
             ? 'Loading ' + msg.file.split('/').pop() + ' (' + msg.progress + '%)'
-            : 'Loading model (' + msg.progress + '%)',
+            : 'Loading model (' + msg.progress + '%)'),
         });
       } else if (msg.type === 'ready') {
         this.readyModelId = msg.modelId as AiEngineId;
