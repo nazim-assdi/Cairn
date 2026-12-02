@@ -30,7 +30,7 @@ export function normalizeWord(word: string): string {
   const cleaned = word
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\-_.%$]/gu, '');
+    .replace(/[^\p{L}\p{M}\p{N}\-_.%$]/gu, '');
 
   // Apply lightweight stemming only to Latin words; never strip Bengali endings.
   if (!/^[a-z0-9\-_.%$]+$/i.test(cleaned) || cleaned.length <= 3) {
@@ -47,7 +47,7 @@ export function tokenize(text: string, removeStopWords = true): string[] {
   const raw = text
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}_\s\-%.$]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}_\s\-%.$]/gu, ' ')
     .split(/\s+/)
     .map((w) => normalizeWord(w))
     .filter((w) => w.length > 1);
