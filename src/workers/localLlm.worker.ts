@@ -128,7 +128,7 @@ async function removeLegacyModelCacheEntries(): Promise<void> {
               const legacy = legacyNames.some((name) => url.includes(name));
               const oldThreeBQ4 =
                 url.includes('onnx-community/Qwen2.5-Coder-3B-Instruct') &&
-                /(?:^|\\/)model_q4\\.onnx(?:_data)?(?:[?#]|$)/i.test(url);
+                /model_q4[.]onnx(?:_data)?(?:[?#]|$)/i.test(url);
               return legacy || oldThreeBQ4;
             }).map((request) => cache.delete(request))
           );
