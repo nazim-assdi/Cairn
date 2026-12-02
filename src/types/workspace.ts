@@ -175,6 +175,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 };
 
 export const QWEN_MODEL_ID = 'onnx-community/Qwen2.5-Coder-3B-Instruct' as const;
+export const QWEN_CPU_MODEL_ID = 'onnx-community/Qwen2.5-Coder-1.5B-Instruct' as const;
 export type AiEngineId = typeof QWEN_MODEL_ID;
 
 export type NeuralModelStatus = 'idle' | 'loading' | 'ready' | 'error';
