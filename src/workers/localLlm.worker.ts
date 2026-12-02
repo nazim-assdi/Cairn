@@ -74,7 +74,6 @@ type ModelProgressInfo = {
 
 function createModelProgressHandler() {
   let lastOverallProgress = 0;
-  const perFileProgress = new Map<string, { loaded?: number; total?: number }>();
 
   return (info: ModelProgressInfo) => {
     const fileName = info.file?.split('/').pop() || 'model files';
@@ -94,10 +93,6 @@ function createModelProgressHandler() {
     }
 
     if (info.status === 'progress' && info.file) {
-      perFileProgress.set(info.file, {
-        loaded: info.loaded,
-        total: info.total,
-      });
       const loaded = info.loaded;
       const total = info.total;
       const detail =
@@ -114,10 +109,6 @@ function createModelProgressHandler() {
     }
 
     if (info.status === 'done' && info.file) {
-      perFileProgress.set(info.file, {
-        loaded: info.total ?? info.loaded,
-        total: info.total ?? info.loaded,
-      });
       self.postMessage({
         type: 'progress',
         progress: lastOverallProgress,
