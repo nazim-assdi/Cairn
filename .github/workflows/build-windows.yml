@@ -61,10 +61,11 @@ jobs:
           foreach ($assembly in @("UIAutomationClient.dll", "UIAutomationTypes.dll")) {
             if (-not (Test-Path (Join-Path $uia $assembly))) { throw "Missing Windows UI Automation assembly: $assembly" }
           }
+          $source = (Resolve-Path "electron\desktop-control.cs").Path
           New-Item -ItemType Directory -Path "build" -Force | Out-Null
           $windowsBase = Get-ChildItem -Path (Join-Path $env:WINDIR "Microsoft.NET") -Filter "WindowsBase.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $windowsBase) { throw "WindowsBase.dll was not found on the Windows build runner." }
-          & $compiler /nologo /target:exe /platform:x64 /optimize+ /out:build/desktop-control.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:"$($windowsBase.FullName)" /reference:"$uia\UIAutomationClient.dll" /reference:"$uia\UIAutomationTypes.dll" electron/desktop-control.cs
+          & $compiler /nologo /target:exe /platform:x64 /optimize+ /out:build/desktop-control.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:"$($windowsBase.FullName)" /reference:"$uia\UIAutomationClient.dll" /reference:"$uia\UIAutomationTypes.dll" "$source"
           if ($LASTEXITCODE -ne 0) { throw "Could not compile the Windows desktop helper." }
           if (-not (Test-Path "build/desktop-control.exe")) { throw "desktop-control.exe was not created." }
 
