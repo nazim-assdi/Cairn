@@ -285,7 +285,13 @@ export default function App() {
       : makeSession('Desktop: ' + prompt, [userMessage]);
     activeIdRef.current = currentSession.id;
     setActiveSessionId(currentSession.id);
-    await persistSession(currentSession);
+    try {
+      await persistSession(currentSession);
+    } catch (err) {
+      setDesktopAgentRunning(false);
+      setError(err instanceof Error ? err.message : 'Could not save the desktop task to local chat history.');
+      return;
+    }
     setIsGenerating(true);
     setStreamingText('Thinking…\nInspecting the Windows desktop…');
 
