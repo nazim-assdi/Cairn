@@ -544,6 +544,22 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
   const controller = new AbortController();
   activeGenerationAbort = controller;
   const requestId = String(payload?.requestId || '');
+  const requestedMaxTokens = Math.max(1, Math.min(
+    GEMMA_MAX_OUTPUT_TOKENS,
+    Number(payload?.maxNewTokens) || 1024
+  ));
+  const promptBudget = Math.max(
+    512,
+    GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
+  );
+  const normalizedMessages = fitGemmaMessagesToContext(payload?.messages, promptBudget);
+  const maxTokens = Math.max(
+    1,
+    Math.min(
+      requestedMaxTokens,
+      GEMMA_CONTEXT_SIZE - estimateGemmaPromptTokens(normalizedMessages) - GEMMA_CONTEXT_SAFETY_MARGIN
+    )
+  );
   try {
     const response = await fetch('http://127.0.0.1:' + llamaPort + '/v1/chat/completions', {
       method: 'POST',
@@ -553,30 +569,9 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
       },
       body: JSON.stringify({
         model: 'gemma-3-4b',
-        messages: (() => {
-          const requestedMaxTokens = Math.max(1, Math.min(
-            GEMMA_MAX_OUTPUT_TOKENS,
-            Number(payload?.maxNewTokens) || 1024
-          ));
-          const promptBudget = Math.max(
-            512,
-            GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
-          );
-          return fitGemmaMessagesToContext(payload?.messages, promptBudget);
-        })(),
+        messages: normalizedMessages,
         stream: true,
-        max_tokens: (() => {
-          const requestedMaxTokens = Math.max(1, Math.min(
-            GEMMA_MAX_OUTPUT_TOKENS,
-            Number(payload?.maxNewTokens) || 1024
-          ));
-          const messages = fitGemmaMessagesToContext(payload?.messages, Math.max(
-            512,
-            GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
-          ));
-          const available = GEMMA_CONTEXT_SIZE - estimateGemmaPromptTokens(messages) - GEMMA_CONTEXT_SAFETY_MARGIN;
-          return Math.max(1, Math.min(requestedMaxTokens, available));
-        })(),
+        max_tokens: maxTokens,
         temperature: Math.max(0, Math.min(2, Number(payload?.temperature) || 0.25)),
         top_p: 0.9,
         repeat_penalty: 1.08,
