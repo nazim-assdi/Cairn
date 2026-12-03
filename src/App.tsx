@@ -251,7 +251,7 @@ export default function App() {
       const answer = await bridgeRef.current.generate(
         requestMessages,
         (partial) => setStreamingText(partial),
-        { maxNewTokens: 384, temperature: 0.2 }
+        { maxNewTokens: 4096, temperature: 0.2 }
       );
       const assistantMessage = createChatMessage('assistant', answer || 'No response was generated.');
       const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
