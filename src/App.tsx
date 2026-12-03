@@ -5,12 +5,25 @@ import { GitHubPanel } from './components/GitHubPanel';
 import { ComputerPanel } from './components/ComputerPanel';
 import { ChatMessage, ChatSession, GEMMA_MODEL_ID, NeuralModelStatus } from './types/workspace';
 import { LocalLlmBridge } from './utils/localLlmClient';
+import { parseDesktopAgentPlan } from './utils/desktopAgent';
 import { createChatMessage, deleteChatSession, loadChatSessions, saveChatSession } from './utils/chatHistory';
 
 type GitHubUser = { login: string; name?: string; avatarUrl?: string };
 type GitHubContext = { repo: string; branch: string; path: string; content: string };
 
 const THEME_KEY = 'cairn_chat_theme_v1';
+const DESKTOP_AGENT_PROMPT = [
+  'You are Cairn Desktop Agent. You operate the user-visible Windows desktop using the approved mouse and keyboard action tool.',
+  'You receive the current foreground window, visible windows, screen bounds, and Windows UI Automation controls with names, control types, and bounding rectangles. You do not receive pixels or understand the screenshot image, so do not claim visual inspection beyond these accessibility labels.',
+  'Use accessible control names and rectangles. Prefer focusing a named visible window and clicking a clearly identified control. Coordinates are absolute desktop screen coordinates and must remain within the screen bounds.',
+  'Return ONLY one JSON object and no Markdown: {"done":false,"message":"brief next step","actions":[...]} or {"done":true,"message":"result","actions":[]}. Each plan can contain at most five actions.',
+  'Supported actions: {"type":"click","x":100,"y":200,"button":"left"}; {"type":"double_click","x":100,"y":200}; {"type":"move","x":100,"y":200}; {"type":"scroll","x":100,"y":200,"amount":-3}; {"type":"drag","x1":100,"y1":200,"x2":300,"y2":200}; {"type":"type","text":"hello"}; {"type":"key","keys":["CTRL","S"]}; {"type":"focus_window","handle":"123456"}; {"type":"wait","milliseconds":500}.',
+  'For typing, use only a visible normal Edit, Document, or ComboBox field that is not marked as a password. Never type, request, repeat, or store passwords, OTPs, API keys, access tokens, recovery codes, or other credentials. If authentication is needed, ask the user to handle it manually.',
+  'Never perform payments, purchases, financial transfers, account deletion, security setting changes, permission changes, or submit sensitive forms. Do not bypass UAC, secure desktop, login screens, admin restrictions, or application security.',
+  'Do not use system shutdown, restart, lock, task manager, or Alt+F4 shortcuts. Do not run shell commands from the desktop action tool. Do not invent a window handle or coordinate; use only values in the latest desktop state.',
+  'Every batch requires Windows approval. If the user cancels or an action fails, stop or ask for clarification. After a successful batch, use the next supplied desktop state before deciding what to do.',
+  'Keep each batch small. When the task is complete, set done=true and report only what actually happened. If the accessibility information is insufficient, ask the user to make the target visible or choose it.',
+].join('\\n');
 const BASE_SYSTEM_PROMPT = [
   'You are Cairn, a capable offline chat and coding assistant powered by Gemma 3 4B Instruct.',
   'Understand and respond in the same language as the user. Support Bengali, English, and other languages you know.',
@@ -250,6 +263,138 @@ export default function App() {
     }
   };
 
+  const handleDesktopTask = async (task: string) => {
+    const prompt = task.trim();
+    if (!prompt || isGenerating || neuralStatus !== 'ready' || !bridgeRef.current || !window.cairnDesktop) {
+      if (!window.cairnDesktop) setError('Windows desktop control is unavailable. Reinstall the latest Cairn installer.');
+      return;
+    }
+    setError('');
+    const userMessage = createChatMessage('user', 'Desktop task: ' + prompt);
+    const existing = activeIdRef.current ? sessionsRef.current.find((item) => item.id === activeIdRef.current) : undefined;
+    const previous = existing?.messages ?? [];
+    const currentSession = existing
+      ? { ...existing, updatedAt: Date.now(), messages: [...previous, userMessage] }
+      : makeSession('Desktop: ' + prompt, [userMessage]);
+    activeIdRef.current = currentSession.id;
+    setActiveSessionId(currentSession.id);
+    await persistSession(currentSession);
+    setIsGenerating(true);
+    setStreamingText('Thinking…\\nInspecting the Windows desktop…');
+
+    const transcript: { role: 'user' | 'assistant'; content: string }[] = [];
+    let finalAnswer = '';
+    let finished = false;
+    let performedActions = 0;
+
+    try {
+      for (let turn = 0; turn < 8 && !finished; turn += 1) {
+        const state = await window.cairnDesktop.inspect();
+        const compactState = {
+          screen: state.screen,
+          cursor: state.cursor,
+          activeWindow: state.foregroundWindow ? {
+            handle: state.foregroundWindow.handle,
+            title: state.foregroundWindow.title,
+            x: state.foregroundWindow.x,
+            y: state.foregroundWindow.y,
+            width: state.foregroundWindow.width,
+            height: state.foregroundWindow.height,
+          } : null,
+          windows: state.windows.slice(0, 12).map((item) => ({
+            handle: item.handle, title: item.title, x: item.x, y: item.y, width: item.width, height: item.height,
+          })),
+          focusedControl: state.focusedControl || null,
+          controls: state.controls.slice(0, 70),
+          accessibilityError: state.accessibilityError || undefined,
+        };
+        const userStateMessage = [
+          'USER TASK:',
+          prompt,
+          '',
+          'CURRENT WINDOWS DESKTOP ACCESSIBILITY STATE (current values and labels only; no screenshots are provided to the model):',
+          JSON.stringify(compactState),
+          '',
+          'Return the next JSON plan. If the task is already finished, return done=true and an empty actions array.',
+        ].join('\\n');
+        const requestMessages = [
+          { role: 'system' as const, content: DESKTOP_AGENT_PROMPT },
+          { role: 'user' as const, content: userStateMessage },
+          ...transcript,
+        ];
+        setStreamingText('Thinking…\\nDesktop step ' + (turn + 1) + ' of 8…');
+        let rawPlan = '';
+        let plan = null as ReturnType<typeof parseDesktopAgentPlan> | null;
+        for (let attempt = 0; attempt < 2 && !plan; attempt += 1) {
+          rawPlan = await bridgeRef.current!.generate(
+            requestMessages,
+            (partial) => setStreamingText('Thinking…\\nPlanning desktop actions…\\n' + partial.slice(-1200)),
+            { maxNewTokens: 384, temperature: 0.1 }
+          );
+          try {
+            plan = parseDesktopAgentPlan(rawPlan);
+          } catch (parseError) {
+            if (attempt === 1) throw parseError;
+            requestMessages.push(
+              { role: 'assistant', content: rawPlan },
+              { role: 'user', content: 'Your previous output was not valid. Return exactly one JSON object with done, message, and actions. Use only supported actions.' }
+            );
+          }
+        }
+        if (!plan) throw new Error('Cairn could not create a valid desktop action plan.');
+        if (plan.actions.length === 0) {
+          finalAnswer = plan.message || 'Cairn reports that the desktop task is complete.';
+          finished = true;
+          break;
+        }
+        if (performedActions + plan.actions.length > 20) {
+          finalAnswer = 'Stopped for safety after reaching the 20-action limit. ' + plan.message;
+          finished = true;
+          break;
+        }
+
+        setStreamingText('Thinking…\\n' + (plan.message || 'Preparing desktop actions…') + '\\n\\nWaiting for Windows approval…');
+        const outcome = await window.cairnDesktop.performActions(plan.actions);
+        performedActions += outcome.results.length;
+        if (outcome.cancelled || !outcome.approved) {
+          finalAnswer = 'Desktop task cancelled. No further actions were run.';
+          finished = true;
+          break;
+        }
+
+        const resultSummary = outcome.results.map((item) =>
+          item.ok ? item.action + ': completed' : item.action + ': failed — ' + (item.error || 'unknown error')
+        ).join('\\n');
+        transcript.push(
+          { role: 'assistant', content: rawPlan },
+          { role: 'user', content: 'Approved action results:\\n' + resultSummary + '\\nUse the next desktop state to continue. Do not repeat successful actions.' }
+        );
+
+        const hasFailure = outcome.results.some((item) => !item.ok);
+        if (hasFailure) {
+          finalAnswer = 'The desktop task stopped because an action failed:\\n' + resultSummary;
+          finished = true;
+        } else if (plan.done) {
+          finalAnswer = plan.message || 'Desktop task completed.';
+          finished = true;
+        }
+      }
+      if (!finished) finalAnswer = 'Stopped after eight planning steps. ' + (performedActions ? performedActions + ' approved action(s) were run.' : 'No desktop changes were made.');
+      finalAnswer += performedActions ? '\\n\\nApproved desktop actions executed: ' + performedActions + '.' : '';
+      const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
+      await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', finalAnswer)] });
+      setStreamingText(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Desktop agent failed.';
+      setError(message);
+      const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
+      await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Desktop task stopped: ' + message)] });
+      setStreamingText(null);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleRetryModel = () => {
     setError('');
     bridgeRef.current?.loadModel(GEMMA_MODEL_ID);
@@ -323,6 +468,8 @@ export default function App() {
       {computerPanelOpen && <ComputerPanel
         latestAssistantContent={latestAssistantContent}
         onUseInChat={(context) => setComputerContext(context)}
+        onRunDesktopTask={(task) => void handleDesktopTask(task)}
+        agentBusy={isGenerating}
         onClose={() => setComputerPanelOpen(false)}
       />}
       {githubPanelOpen && <GitHubPanel
