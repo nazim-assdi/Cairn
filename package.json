@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "clean": "node -e \"const fs=require('fs'); for (const p of ['dist','release']) fs.rmSync(p,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/localLlmErrors.test.ts src/utils/localLlmRuntime.test.ts src/utils/localLlmClient.test.ts src/utils/markdownParser.test.ts",
+    "test": "node --test electron/gemma-message-format.test.cjs && tsx --test src/utils/localLlmErrors.test.ts src/utils/localLlmRuntime.test.ts src/utils/localLlmClient.test.ts src/utils/markdownParser.test.ts",
     "desktop:dev": "concurrently -k \"vite --host 127.0.0.1 --port 3210 --strictPort\" \"wait-on http://127.0.0.1:3210 && electron electron/main.cjs\"",
     "build:desktop": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
