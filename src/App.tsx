@@ -181,7 +181,7 @@ export default function App() {
     });
     llmBridgeRef.current = bridge;
 
-    const loadGemma 3 4B = () => {
+    const loadGemma = () => {
       if (disposed || loading || ready) return;
       loading = true;
       setStatusError(null);
@@ -192,11 +192,11 @@ export default function App() {
     };
 
     // On first launch, use the persistent cache or download the model once.
-    loadGemma 3 4B();
+    loadGemma();
 
     // Retry automatically when internet connectivity returns after a failed first download.
     const retryWhenOnline = () => {
-      if (!ready && !loading) loadGemma 3 4B();
+      if (!ready && !loading) loadGemma();
     };
     window.addEventListener('online', retryWhenOnline);
 
