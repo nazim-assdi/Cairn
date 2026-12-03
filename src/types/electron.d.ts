@@ -34,7 +34,7 @@ declare global {
         accessibilityError?: string | null;
       }>;
       screenshot(): Promise<{ ok: boolean; mimeType: string; imageBase64: string; width: number; height: number }>;
-      performActions(actions: Array<Record<string, unknown>>): Promise<{
+      performActions(actions: unknown[]): Promise<{
         approved: boolean; cancelled: boolean;
         results: Array<{ action: string; ok: boolean; message?: string; error?: string }>;
         state?: Record<string, unknown>;
