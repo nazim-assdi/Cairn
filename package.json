@@ -79,6 +79,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "electron/desktop-control.ps1",
+        "to": "desktop-control.ps1"
       }
     ]
   }
