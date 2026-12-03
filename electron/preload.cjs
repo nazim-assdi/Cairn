@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('cairnLlm', {
 });
 
 
+contextBridge.exposeInMainWorld('cairnDesktop', {
+  inspect: () => ipcRenderer.invoke('cairn-desktop:inspect'),
+  screenshot: () => ipcRenderer.invoke('cairn-desktop:screenshot'),
+  performActions: (actions) => ipcRenderer.invoke('cairn-desktop:perform-actions', { actions }),
+});
+
+
 contextBridge.exposeInMainWorld('cairnComputer', {
   getStatus: () => ipcRenderer.invoke('cairn-computer:status'),
   chooseWorkspace: () => ipcRenderer.invoke('cairn-computer:choose-workspace'),
