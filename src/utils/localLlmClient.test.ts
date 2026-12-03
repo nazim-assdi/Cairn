@@ -52,13 +52,13 @@ test('streams incremental tokens and resolves the final response', async () => {
   bridge.dispose();
 });
 
-test('limits generation length for responsive CPU use', async () => {
+test('supports extended coding output up to 4096 tokens', async () => {
   const api = new MockLlmApi();
   const bridge = new LocalLlmBridge(() => undefined, api);
   bridge.loadModel();
   api.emit({ type: 'ready' });
-  const pending = bridge.generate([{ role: 'user', content: 'Test' }], () => undefined, { maxNewTokens: 2048 });
-  assert.equal(api.lastRequest.maxNewTokens, 384);
+  const pending = bridge.generate([{ role: 'user', content: 'Write a complete implementation' }], () => undefined, { maxNewTokens: 8192 });
+  assert.equal(api.lastRequest.maxNewTokens, 4096);
   api.finish?.('Done');
   await pending;
   bridge.dispose();
