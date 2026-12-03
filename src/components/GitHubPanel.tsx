@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { extractSuggestedCode } from '../utils/agentCode';
 import {
   ArrowLeft, ArrowUpRight, Check, ChevronRight, CircleAlert, Cloud, File, Folder,
   GitBranch, Github, LoaderCircle, LockKeyhole, Plug, RefreshCw, Save, ShieldCheck,
@@ -19,11 +20,12 @@ interface GitHubPanelProps {
   onConnected: (user: GitHubUser) => void;
   onDisconnected: () => void;
   onClose: () => void;
+  latestAssistantContent: string;
   onUseInChat: (context: { repo: string; branch: string; path: string; content: string }) => void;
 }
 
 export const GitHubPanel: React.FC<GitHubPanelProps> = ({
-  connected, user, onConnected, onDisconnected, onClose, onUseInChat,
+  connected, user, latestAssistantContent, onConnected, onDisconnected, onClose, onUseInChat,
 }) => {
   const [token, setToken] = useState('');
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
@@ -43,6 +45,7 @@ export const GitHubPanel: React.FC<GitHubPanelProps> = ({
   const [notice, setNotice] = useState('');
 
   const selectedRepo = repos.find((repo) => repo.fullName === repoName) ?? null;
+  const suggestedCode = useMemo(() => extractSuggestedCode(latestAssistantContent), [latestAssistantContent]);
   const filteredRepos = useMemo(() => repos.filter((repo) =>
     repo.fullName.toLowerCase().includes(repoSearch.trim().toLowerCase())
   ), [repos, repoSearch]);
@@ -182,6 +185,13 @@ export const GitHubPanel: React.FC<GitHubPanelProps> = ({
     onClose();
   };
 
+  const handleApplyLatestCode = () => {
+    if (!suggestedCode) { setError('The latest Cairn answer has no fenced code block to apply.'); return; }
+    setFileContent(suggestedCode);
+    setNotice('AI code copied into the editor. Review it, then click Commit to GitHub.');
+    setError('');
+  };
+
   const crumbs = folderPath ? folderPath.split('/').filter(Boolean) : [];
 
   return (
@@ -266,6 +276,7 @@ export const GitHubPanel: React.FC<GitHubPanelProps> = ({
                       <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} aria-label="Commit message" placeholder="Commit message" className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs outline-none dark:border-slate-700 dark:bg-slate-900"/>
                       <div className="flex gap-2">
                         <button type="button" onClick={handleUseInChat} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"><Cloud className="h-3.5 w-3.5"/>Use in chat</button>
+                        <button type="button" onClick={handleApplyLatestCode} disabled={!suggestedCode} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200"><Check className="h-3.5 w-3.5"/>Apply AI code</button>
                         <button type="button" onClick={() => void handleSaveFile()} disabled={busy || !commitMessage.trim()} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white dark:text-slate-950"><Save className="h-3.5 w-3.5"/>{busy ? busyLabel || 'Saving…' : 'Commit to GitHub'}</button>
                       </div>
                     </div>
