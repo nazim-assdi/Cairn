@@ -352,6 +352,22 @@ try {
     $image = Get-Screenshot
     Write-Result @{ ok = $true; mimeType = 'image/jpeg'; imageBase64 = $image; width = $screen.Width; height = $screen.Height }
   }
+  'launch_app' {
+    $applications = @{
+      'notepad' = 'notepad.exe'
+      'calculator' = 'calc.exe'
+      'paint' = 'mspaint.exe'
+      'explorer' = 'explorer.exe'
+      'edge' = 'msedge.exe'
+      'chrome' = 'chrome.exe'
+      'firefox' = 'firefox.exe'
+    }
+    $appName = ([string]$request.app).ToLowerInvariant()
+    if (-not $applications.ContainsKey($appName)) { throw 'This application is not in Cairn’s launch allowlist.' }
+    Start-Process -FilePath $applications[$appName] -ErrorAction Stop | Out-Null
+    Start-Sleep -Milliseconds 700
+    Write-Result @{ ok = $true; message = 'Launched ' + $appName + '.' }
+  }
   'focus_window' {
     $windows = [CairnDesktopNative]::Windows()
     $target = $windows | Where-Object { $_.handle -eq [string]$request.handle } | Select-Object -First 1
