@@ -13,6 +13,16 @@ contextBridge.exposeInMainWorld('cairnLlm', {
 });
 
 
+contextBridge.exposeInMainWorld('cairnComputer', {
+  getStatus: () => ipcRenderer.invoke('cairn-computer:status'),
+  chooseWorkspace: () => ipcRenderer.invoke('cairn-computer:choose-workspace'),
+  listFiles: (path) => ipcRenderer.invoke('cairn-computer:list-files', path),
+  readFile: (path) => ipcRenderer.invoke('cairn-computer:read-file', path),
+  writeFile: (input) => ipcRenderer.invoke('cairn-computer:write-file', input),
+  runCommand: (command) => ipcRenderer.invoke('cairn-computer:run-command', command),
+  openWorkspace: () => ipcRenderer.invoke('cairn-computer:open-workspace'),
+});
+
 contextBridge.exposeInMainWorld('cairnGitHub', {
   getStatus: () => ipcRenderer.invoke('cairn-github:status'),
   connect: (token) => ipcRenderer.invoke('cairn-github:connect', token),
