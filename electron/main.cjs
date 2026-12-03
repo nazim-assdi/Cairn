@@ -684,7 +684,7 @@ function validateDesktopActions(input) {
   if (!Array.isArray(input) || input.length < 1 || input.length > 5) {
     throw new Error('Cairn can propose 1 to 5 desktop actions at a time.');
   }
-  return input.map((item) => {
+  const normalized = input.map((item) => {
     if (!item || typeof item !== 'object') throw new Error('Invalid desktop action.');
     const action = String(item.type || '');
     const integer = (value, name) => {
@@ -740,6 +740,10 @@ function validateDesktopActions(input) {
         throw new Error('Unsupported desktop action: ' + action);
     }
   });
+  if (normalized.some((action) => action.action === 'launch_app') && normalized.length > 1) {
+    throw new Error('Launch one approved app at a time, then inspect the desktop before the next action.');
+  }
+  return normalized;
 }
 
 function describeDesktopActions(actions) {
