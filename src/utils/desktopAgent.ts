@@ -75,7 +75,7 @@ export function parseDesktopAgentPlan(raw: string): DesktopAgentPlan {
         if (keys.some((key) => !allowed.test(key))) throw new Error('Keyboard shortcut contains an unsupported key.');
         if ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('ALT')) throw new Error('Ctrl+Alt system shortcuts are blocked.');
         if (keys.includes('ALT') && keys.includes('F4')) throw new Error('Alt+F4 is blocked.');
-        if (keys.includes('CTRL') && keys.includes('SHIFT') && keys.includes('ESC')) throw new Error('Task Manager shortcut is blocked.');
+        if ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('SHIFT') && keys.includes('ESC')) throw new Error('Task Manager shortcut is blocked.');
         return { type, keys };
       }
       case 'focus_window': {
