@@ -95,6 +95,8 @@ public static class CairnDesktopNative {
   [DllImport("user32.dll", SetLastError=true)]
   private static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")]
+  private static extern bool ShowWindow(IntPtr hWnd, int command);
+  [DllImport("user32.dll")]
   private static extern bool SetProcessDPIAware();
 
   [StructLayout(LayoutKind.Sequential)]
@@ -157,7 +159,9 @@ public static class CairnDesktopNative {
   public static bool FocusWindow(string handleText) {
     long raw;
     if (!Int64.TryParse(handleText, out raw)) throw new ArgumentException("Invalid window handle.");
-    return SetForegroundWindow(new IntPtr(raw));
+    IntPtr handle = new IntPtr(raw);
+    ShowWindow(handle, 9);
+    return SetForegroundWindow(handle);
   }
 
   public static List<CairnWindowInfo> Windows() {
