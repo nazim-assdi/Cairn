@@ -90,9 +90,12 @@ export class LocalLlmBridge {
       });
     } else if (event.type === 'error') {
       this.reportError(event.error || 'The Gemma 3 4B CPU runtime could not start.');
-    } else if (event.type === 'token' && this.activeGen?.requestId === event.requestId && typeof event.text === 'string') {
-      this.activeGen.text += event.text;
-      this.activeGen.onToken(this.activeGen.text);
+    } else if (event.type === 'token' && typeof event.text === 'string') {
+      const generation = this.activeGen;
+      if (generation && generation.requestId === event.requestId) {
+        generation.text += event.text;
+        generation.onToken(generation.text);
+      }
     }
   }
 
