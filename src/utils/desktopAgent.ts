@@ -100,6 +100,9 @@ export function parseDesktopAgentPlan(raw: string): DesktopAgentPlan {
     }
   });
 
+  if (actions.some((action) => action.type === 'launch_app') && actions.length > 1) {
+    throw new Error('Launch one approved app at a time, then inspect the desktop before the next action.');
+  }
   if (!record.done && actions.length === 0) {
     throw new Error('The desktop plan must have an action unless done is true.');
   }
