@@ -775,9 +775,9 @@ ipcMain.handle('cairn-computer:run-command', async (event, commandText) => {
   if (answer.response !== 0) return { cancelled: true, code: null, output: 'Command cancelled.' };
 
   return await new Promise((resolve, reject) => {
-    const windowsCommand = [parsed.executable, ...parsed.args]
+    const windowsCommand = '"' + [parsed.executable, ...parsed.args]
       .map((part) => '"' + part.replace(/"/g, '""') + '"')
-      .join(' ');
+      .join(' ') + '"';
     const child = process.platform === 'win32'
       ? spawn('cmd.exe', ['/d', '/s', '/c', windowsCommand], {
           cwd: selectedWorkspaceRoot,
