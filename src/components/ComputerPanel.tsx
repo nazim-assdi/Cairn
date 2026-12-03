@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight, Check, ChevronRight, Code2, File, Folder, FolderOpen,
-  LoaderCircle, Play, RefreshCw, Save, Terminal, X, FolderCog,
+  LoaderCircle, Play, RefreshCw, Save, Terminal, X, FolderCog, Monitor, Camera, Send,
 } from 'lucide-react';
 import { extractSuggestedCode } from '../utils/agentCode';
 
@@ -11,10 +11,12 @@ interface ComputerPanelProps {
   latestAssistantContent: string;
   onUseInChat: (context: { path: string; content: string }) => void;
   onClose: () => void;
+  onRunDesktopTask: (task: string) => void;
+  agentBusy: boolean;
 }
 
 export const ComputerPanel: React.FC<ComputerPanelProps> = ({
-  latestAssistantContent, onUseInChat, onClose,
+  latestAssistantContent, onUseInChat, onClose, onRunDesktopTask, agentBusy,
 }) => {
   const [workspacePath, setWorkspacePath] = useState('');
   const [folder, setFolder] = useState('');
@@ -29,6 +31,10 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   const [busyLabel, setBusyLabel] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [desktopTask, setDesktopTask] = useState('');
+  const [desktopImage, setDesktopImage] = useState('');
+  const [desktopInfo, setDesktopInfo] = useState<Awaited<ReturnType<NonNullable<Window['cairnDesktop']>['inspect']>> | null>(null);
+  const [desktopBusy, setDesktopBusy] = useState(false);
 
   const breadcrumbs = useMemo(() => folder.split('/').filter(Boolean), [folder]);
   const suggestedCode = useMemo(() => extractSuggestedCode(latestAssistantContent), [latestAssistantContent]);
@@ -149,6 +155,40 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     }
   };
 
+  const refreshDesktop = async () => {
+    if (!window.cairnDesktop) { setError('Windows desktop control is unavailable. Reinstall the latest Cairn installer.'); return; }
+    setDesktopBusy(true); setError('');
+    try {
+      const [info, screenshot] = await Promise.all([
+        window.cairnDesktop.inspect(),
+        window.cairnDesktop.screenshot(),
+      ]);
+      setDesktopInfo(info);
+      setDesktopImage(screenshot.imageBase64);
+      setNotice('Desktop inspected. Cairn can use the accessible controls and window titles shown here.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not inspect the Windows desktop.');
+    } finally { setDesktopBusy(false); }
+  };
+
+  const focusWindow = async (handle: string) => {
+    if (!window.cairnDesktop) return;
+    try {
+      await window.cairnDesktop.performActions([{ type: 'focus_window', handle }]);
+      const info = await window.cairnDesktop.inspect();
+      setDesktopInfo(info);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not focus this window.');
+    }
+  };
+
+  const submitDesktopTask = () => {
+    const task = desktopTask.trim();
+    if (!task || agentBusy) return;
+    onRunDesktopTask(task);
+    setDesktopTask('');
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="dialog" aria-modal="true" aria-label="Computer workspace">
       <button type="button" aria-label="Close computer panel" className="absolute inset-0 cursor-default" onClick={onClose}/>
@@ -163,6 +203,21 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
 
         {error && <div role="alert" className="mx-5 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
         {notice && <div className="mx-5 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">{notice}</div>}
+
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2"><Monitor className="h-4 w-4 text-slate-600 dark:text-slate-300"/><div><p className="text-xs font-semibold text-slate-900 dark:text-white">Windows Desktop Agent</p><p className="text-[10px] text-slate-500">Mouse · keyboard · windows · screen inspection</p></div></div>
+            <button type="button" onClick={() => void refreshDesktop()} disabled={desktopBusy || agentBusy} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">{desktopBusy ? <LoaderCircle className="h-3 w-3 animate-spin"/> : <Camera className="h-3 w-3"/>}Inspect screen</button>
+          </div>
+          {desktopImage && <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 bg-slate-950 dark:border-slate-700"><img src={'data:image/jpeg;base64,' + desktopImage} alt="Current Windows desktop screenshot" className="max-h-52 w-full object-contain"/></div>}
+          {desktopInfo?.foregroundWindow && <p className="mt-2 truncate text-[11px] text-slate-600 dark:text-slate-300">Active window: <span className="font-semibold">{desktopInfo.foregroundWindow.title}</span> · {desktopInfo.screen.width} × {desktopInfo.screen.height}</p>}
+          {desktopInfo?.windows?.length ? <div className="mt-2 flex max-h-16 flex-wrap gap-1 overflow-y-auto">{desktopInfo.windows.slice(0,8).map((win) => <button key={win.handle} type="button" onClick={() => void focusWindow(win.handle)} title={'Focus ' + win.title + ' (requires approval)'} className={'max-w-[220px] truncate rounded border px-2 py-1 text-[10px] ' + (win.handle === desktopInfo.foregroundHandle ? 'border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200' : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300')}>{win.title}</button>)}</div> : null}
+          <form onSubmit={(event) => { event.preventDefault(); submitDesktopTask(); }} className="mt-3 flex gap-2">
+            <textarea value={desktopTask} onChange={(event) => setDesktopTask(event.target.value)} rows={2} disabled={agentBusy} placeholder="Tell Cairn what to do on your PC… e.g. Open Notepad and write a short note" className="min-h-12 min-w-0 flex-1 resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-900 outline-none focus:border-slate-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"/>
+            <button type="submit" disabled={!desktopTask.trim() || agentBusy} className="inline-flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-950">{agentBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Send className="h-4 w-4"/>}{agentBusy ? 'Working' : 'Run task'}</button>
+          </form>
+          <p className="mt-1.5 text-[10px] leading-4 text-slate-500">Cairn reads Windows accessibility labels, plans actions, and asks your approval before every action batch. It will not type into password fields.</p>
+        </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
