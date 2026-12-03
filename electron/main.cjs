@@ -715,8 +715,8 @@ function validateDesktopActions(input) {
         if (keys.some((key) => !/^(CTRL|CONTROL|SHIFT|ALT|ENTER|RETURN|ESC|ESCAPE|TAB|SPACE|BACKSPACE|DELETE|DEL|HOME|END|PAGEUP|PAGEDOWN|UP|DOWN|LEFT|RIGHT|INSERT|F([1-9]|1[0-2])|[A-Z0-9])$/.test(key))) {
           throw new Error('Keyboard shortcut contains an unsupported key.');
         }
-        if (keys.includes('WIN') || (keys.includes('CTRL') && keys.includes('ALT'))) throw new Error('System-level keyboard shortcuts are blocked.');
-        if ((keys.includes('ALT') && keys.includes('F4')) || (keys.includes('CTRL') && keys.includes('SHIFT') && keys.includes('ESC'))) throw new Error('This system-level keyboard shortcut is blocked.');
+        if (keys.includes('WIN') || ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('ALT'))) throw new Error('System-level keyboard shortcuts are blocked.');
+        if ((keys.includes('ALT') && keys.includes('F4')) || ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('SHIFT') && keys.includes('ESC'))) throw new Error('This system-level keyboard shortcut is blocked.');
         return { action, keys };
       }
       case 'focus_window': {
