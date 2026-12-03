@@ -668,8 +668,8 @@ async function runDesktopControl(request, timeoutMs = 20000) {
       }
       try {
         const output = stdout.trim();
-        const jsonStart = output.lastIndexOf('{"ok"');
-        const jsonText = jsonStart >= 0 ? output.slice(jsonStart) : output;
+        const outputLines = output.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean);
+        const jsonText = outputLines[outputLines.length - 1] || output;
         const parsed = JSON.parse(jsonText);
         if (!parsed.ok) throw new Error(parsed.error || 'Windows desktop control failed.');
         resolve(parsed);
