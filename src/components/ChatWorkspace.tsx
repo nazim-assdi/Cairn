@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUp, Check, Code2, Copy, Github, LoaderCircle, RefreshCw, Square, Terminal,
+  ArrowUp, Check, Code2, Copy, Github, LoaderCircle, RefreshCw, Square, Terminal, Monitor,
 } from 'lucide-react';
 import { ChatMessage, NeuralModelStatus } from '../types/workspace';
 import { MarkdownMessage } from './MarkdownMessage';
@@ -15,10 +15,12 @@ interface ChatWorkspaceProps {
   activeRuntimeLabel: string;
   githubConnected: boolean;
   githubContextLabel: string;
+  computerContextLabel: string;
   onSendQuery: (query: string) => void;
   onStopGeneration: () => void;
   onRetryModel: () => void;
   onOpenGitHub: () => void;
+  onOpenComputer: () => void;
 }
 
 const STARTERS = [
@@ -30,8 +32,8 @@ const STARTERS = [
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   messages, isGenerating, streamingText, neuralStatus, neuralProgress,
-  neuralStatusMessage, activeRuntimeLabel, githubConnected, githubContextLabel,
-  onSendQuery, onStopGeneration, onRetryModel, onOpenGitHub,
+  neuralStatusMessage, activeRuntimeLabel, githubConnected, githubContextLabel, computerContextLabel,
+  onSendQuery, onStopGeneration, onRetryModel, onOpenGitHub, onOpenComputer,
 }) => {
   const [input, setInput] = useState('');
   const [copied, setCopied] = useState(false);
@@ -71,6 +73,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         </div>
         <div className="flex items-center gap-2">
           {messages.length > 0 && <button type="button" onClick={() => void copyConversation()} className="hidden items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 sm:inline-flex">{copied ? <Check className="h-3.5 w-3.5"/> : <Copy className="h-3.5 w-3.5"/>}{copied ? 'Copied' : 'Copy chat'}</button>}
+          <button type="button" onClick={onOpenComputer} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><Monitor className="h-3.5 w-3.5"/>Computer</button>
           <button type="button" onClick={onOpenGitHub} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${githubConnected ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}><Github className="h-3.5 w-3.5"/>{githubConnected ? 'GitHub connected' : 'Connect GitHub'}</button>
         </div>
       </header>
@@ -91,6 +94,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         {githubContextLabel && (
           <div className="mx-auto mb-5 flex max-w-3xl items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
             <Github className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 truncate">Coding context: {githubContextLabel}</span><span className="ml-auto shrink-0">Attached</span>
+          </div>
+        )}
+
+        {computerContextLabel && (
+          <div className="mx-auto mb-5 flex max-w-3xl items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+            <Monitor className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 truncate">Computer file context: {computerContextLabel}</span><span className="ml-auto shrink-0">Attached</span>
           </div>
         )}
 
