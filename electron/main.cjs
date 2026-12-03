@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const { normalizeGemmaMessages } = require('./gemma-message-format.cjs');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -545,7 +546,7 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
       },
       body: JSON.stringify({
         model: 'gemma-3-4b',
-        messages: Array.isArray(payload?.messages) ? payload.messages : [],
+        messages: normalizeGemmaMessages(payload?.messages),
         stream: true,
         max_tokens: Math.max(1, Math.min(384, Number(payload?.maxNewTokens) || 256)),
         temperature: Math.max(0, Math.min(2, Number(payload?.temperature) || 0.25)),
