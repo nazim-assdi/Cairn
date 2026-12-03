@@ -20,6 +20,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   const [folder, setFolder] = useState('');
   const [entries, setEntries] = useState<WorkspaceEntry[]>([]);
   const [selectedPath, setSelectedPath] = useState('');
+  const [newFilePath, setNewFilePath] = useState('');
   const [fileContent, setFileContent] = useState('');
   const [command, setCommand] = useState('git status --short');
   const [terminalOutput, setTerminalOutput] = useState('');
@@ -82,6 +83,19 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open this item.');
     } finally { setBusy(false); setBusyLabel(''); }
+  };
+
+  const createFile = () => {
+    const relativePath = newFilePath.trim().replace(/\\/g, '/').replace(/^\\/+/, '');
+    if (!relativePath || relativePath.endsWith('/') || relativePath.split('/').some((part) => !part || part === '..' || part === '.')) {
+      setError('Enter a safe relative file path, for example src/new-file.ts.');
+      return;
+    }
+    setSelectedPath(relativePath);
+    setFileContent('');
+    setNewFilePath('');
+    setNotice('New file ready. Add content, then click Save and approve the write.');
+    setError('');
   };
 
   const applyLatestCode = () => {
@@ -171,6 +185,10 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
                     {entry.type === 'dir' && <ChevronRight className="h-3 w-3"/>}
                   </button>)}
                   {!entries.length && !busy && <p className="px-2 py-3 text-xs text-slate-400">This folder is empty.</p>}
+                </div>
+                <div className="flex gap-1 border-t border-slate-200 p-2 dark:border-slate-800">
+                  <input value={newFilePath} onChange={(event) => setNewFilePath(event.target.value)} placeholder="New file path…" className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] outline-none dark:border-slate-700 dark:bg-slate-900"/>
+                  <button type="button" onClick={createFile} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-slate-950">New</button>
                 </div>
               </aside>
 
