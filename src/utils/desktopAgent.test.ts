@@ -23,6 +23,7 @@ test('rejects malformed JSON and unsupported actions', () => {
   assert.throws(() => parseDesktopAgentPlan('not json'), /required JSON/);
   assert.throws(() => parseDesktopAgentPlan('{"done":false,"actions":[{"type":"shell","command":"format c:"}]}'), /Unsupported desktop action/);
   assert.throws(() => parseDesktopAgentPlan('{"done":false,"actions":[{"type":"launch_app","app":"powershell"}]}'), /not in Cairn/);
+  assert.throws(() => parseDesktopAgentPlan('{"done":false,"actions":[{"type":"launch_app","app":"notepad"},{"type":"wait","milliseconds":500}]}'), /Launch one approved app at a time/);
 });
 
 test('rejects unsafe system shortcuts and too many actions', () => {
