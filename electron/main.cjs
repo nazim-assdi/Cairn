@@ -611,6 +611,18 @@ app.on('before-quit', () => {
 
 // Computer workspace: the user explicitly chooses one folder; every write and command needs approval.
 let selectedWorkspaceRoot = null;
+const COMPUTER_WORKSPACE_FILE = path.join(app.getPath('userData'), 'computer-workspace.json');
+
+async function restoreWorkspaceRoot() {
+  if (selectedWorkspaceRoot) return selectedWorkspaceRoot;
+  try {
+    const saved = JSON.parse(await fs.readFile(COMPUTER_WORKSPACE_FILE, 'utf8'));
+    if (typeof saved.path === 'string') selectedWorkspaceRoot = await fs.realpath(saved.path);
+  } catch {
+    selectedWorkspaceRoot = null;
+  }
+  return selectedWorkspaceRoot;
+}
 
 function resolveWorkspacePath(relativePath = '') {
   if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
@@ -643,6 +655,7 @@ async function assertInsideWorkspace(target, allowMissing = false) {
 
 ipcMain.handle('cairn-computer:status', async (event) => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   return { selected: Boolean(selectedWorkspaceRoot), path: selectedWorkspaceRoot };
 });
 
@@ -656,6 +669,7 @@ ipcMain.handle('cairn-computer:choose-workspace', async (event) => {
     return { selected: Boolean(selectedWorkspaceRoot), path: selectedWorkspaceRoot };
   }
   selectedWorkspaceRoot = await fs.realpath(result.filePaths[0]);
+  await fs.writeFile(COMPUTER_WORKSPACE_FILE, JSON.stringify({ path: selectedWorkspaceRoot }), { encoding: 'utf8', mode: 0o600 });
   return { selected: true, path: selectedWorkspaceRoot };
 });
 
