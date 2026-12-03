@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Github, MessageSquarePlus, Moon, Search, Sun, Trash2 } from 'lucide-react';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { GitHubPanel } from './components/GitHubPanel';
+import { ComputerPanel } from './components/ComputerPanel';
 import { ChatMessage, ChatSession, GEMMA_MODEL_ID, NeuralModelStatus } from './types/workspace';
 import { LocalLlmBridge } from './utils/localLlmClient';
 import { createChatMessage, deleteChatSession, loadChatSessions, saveChatSession } from './utils/chatHistory';
@@ -44,6 +45,8 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light');
   const [search, setSearch] = useState('');
   const [githubPanelOpen, setGithubPanelOpen] = useState(false);
+  const [computerPanelOpen, setComputerPanelOpen] = useState(false);
+  const [computerContext, setComputerContext] = useState<{ path: string; content: string } | null>(null);
   const [githubUser, setGithubUser] = useState<GitHubUser | null>(null);
   const [githubConnected, setGithubConnected] = useState(false);
   const [githubContext, setGithubContext] = useState<GitHubContext | null>(null);
@@ -53,6 +56,7 @@ export default function App() {
 
   const activeSession = useMemo(() => sessions.find((item) => item.id === activeSessionId) ?? null, [sessions, activeSessionId]);
   const messages = activeSession?.messages ?? [];
+  const latestAssistantContent = [...messages].reverse().find((message) => message.role === 'assistant')?.content ?? '';
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...sessions]
@@ -186,6 +190,18 @@ export default function App() {
     await persistSession(currentSession);
 
     const systemParts = [BASE_SYSTEM_PROMPT];
+    if (computerContext) {
+      const clipped = computerContext.content.length > 22000
+        ? computerContext.content.slice(0, 22000) + '\n\n[Computer file context truncated at 22,000 characters.]'
+        : computerContext.content;
+      systemParts.push(
+        'CURRENT LOCAL COMPUTER WORKSPACE FILE (read from the folder explicitly selected by the user; never claim to have edited it unless the user approves and saves a change):',
+        'File: ' + computerContext.path,
+        'File content:',
+        clipped
+      );
+    }
+
     if (githubContext) {
       const clipped = githubContext.content.length > 22000
         ? githubContext.content.slice(0, 22000) + '\n\n[File context truncated at 22,000 characters.]'
@@ -292,14 +308,21 @@ export default function App() {
             activeRuntimeLabel={runtimeLabel}
             githubConnected={githubConnected}
             githubContextLabel={githubContextLabel}
+            computerContextLabel={computerContext?.path || ''}
             onSendQuery={handleSendQuery}
             onStopGeneration={handleStopGeneration}
             onRetryModel={handleRetryModel}
             onOpenGitHub={() => setGithubPanelOpen(true)}
+            onOpenComputer={() => setComputerPanelOpen(true)}
           />
         )}
       </div>
 
+      {computerPanelOpen && <ComputerPanel
+        latestAssistantContent={latestAssistantContent}
+        onUseInChat={(context) => setComputerContext(context)}
+        onClose={() => setComputerPanelOpen(false)}
+      />}
       {githubPanelOpen && <GitHubPanel
         connected={githubConnected}
         user={githubUser}
