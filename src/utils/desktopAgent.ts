@@ -27,8 +27,8 @@ export function parseDesktopAgentPlan(raw: string): DesktopAgentPlan {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('Cairn returned an empty desktop plan.');
   const fence = String.fromCharCode(96).repeat(3);
   const cleaned = raw.trim()
-    .replace(new RegExp('^' + fence + '(?:json)?\\\\s*', 'i'), '')
-    .replace(new RegExp('\\\\s*' + fence + '$'), '');
+    .replace(new RegExp('^' + fence + '(?:json)?\\s*', 'i'), '')
+    .replace(new RegExp('\\s*' + fence + '$'), '');
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('Cairn did not return the required JSON desktop plan.');
