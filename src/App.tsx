@@ -64,11 +64,13 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [githubPanelOpen, setGithubPanelOpen] = useState(false);
   const [computerPanelOpen, setComputerPanelOpen] = useState(false);
+  const [desktopAgentRunning, setDesktopAgentRunning] = useState(false);
   const [computerContext, setComputerContext] = useState<{ path: string; content: string } | null>(null);
   const [githubUser, setGithubUser] = useState<GitHubUser | null>(null);
   const [githubConnected, setGithubConnected] = useState(false);
   const [githubContext, setGithubContext] = useState<GitHubContext | null>(null);
   const bridgeRef = useRef<LocalLlmBridge | null>(null);
+  const desktopCancelRef = useRef(false);
   const sessionsRef = useRef<ChatSession[]>([]);
   const activeIdRef = useRef<string | null>(null);
 
@@ -273,6 +275,8 @@ export default function App() {
       return;
     }
     setError('');
+    desktopCancelRef.current = false;
+    setDesktopAgentRunning(true);
     const userMessage = createChatMessage('user', 'Desktop task: ' + prompt);
     const existing = activeIdRef.current ? sessionsRef.current.find((item) => item.id === activeIdRef.current) : undefined;
     const previous = existing?.messages ?? [];
@@ -292,6 +296,11 @@ export default function App() {
 
     try {
       for (let turn = 0; turn < 8 && !finished; turn += 1) {
+        if (desktopCancelRef.current) {
+          finalAnswer = 'Desktop task stopped by user. No further actions were run.';
+          finished = true;
+          break;
+        }
         const state = await window.cairnDesktop.inspect();
         const compactState = {
           screen: state.screen,
@@ -356,6 +365,11 @@ export default function App() {
           break;
         }
 
+        if (desktopCancelRef.current) {
+          finalAnswer = 'Desktop task stopped by user. No further actions were run.';
+          finished = true;
+          break;
+        }
         setStreamingText('Thinking…\n' + (plan.message || 'Preparing desktop actions…') + '\n\nWaiting for Windows approval…');
         const outcome = await window.cairnDesktop.performActions(plan.actions);
         performedActions += outcome.results.length;
@@ -389,11 +403,17 @@ export default function App() {
       setStreamingText(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Desktop agent failed.';
-      setError(message);
       const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
-      await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Desktop task stopped: ' + message)] });
+      if (desktopCancelRef.current) {
+        await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Desktop task stopped by user. No further actions were run.')] });
+      } else {
+        setError(message);
+        await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Desktop task stopped: ' + message)] });
+      }
       setStreamingText(null);
     } finally {
+      desktopCancelRef.current = false;
+      setDesktopAgentRunning(false);
       setIsGenerating(false);
     }
   };
@@ -404,6 +424,10 @@ export default function App() {
   };
 
   const handleStopGeneration = () => bridgeRef.current?.interrupt();
+  const handleStopDesktopTask = () => {
+    desktopCancelRef.current = true;
+    bridgeRef.current?.interrupt();
+  };
 
   const handleConnected = (user: GitHubUser) => {
     setGithubUser(user);
@@ -472,7 +496,8 @@ export default function App() {
         latestAssistantContent={latestAssistantContent}
         onUseInChat={(context) => setComputerContext(context)}
         onRunDesktopTask={(task) => void handleDesktopTask(task)}
-        agentBusy={isGenerating}
+        onStopDesktopTask={handleStopDesktopTask}
+        agentBusy={desktopAgentRunning}
         onClose={() => setComputerPanelOpen(false)}
       />}
       {githubPanelOpen && <GitHubPanel
