@@ -86,7 +86,8 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   };
 
   const createFile = () => {
-    const relativePath = newFilePath.trim().replace(/\\/g, '/').replace(/^\\/+/, '');
+    let relativePath = newFilePath.trim().replace(/\\/g, '/');
+    while (relativePath.startsWith('/')) relativePath = relativePath.slice(1);
     if (!relativePath || relativePath.endsWith('/') || relativePath.split('/').some((part) => !part || part === '..' || part === '.')) {
       setError('Enter a safe relative file path, for example src/new-file.ts.');
       return;
