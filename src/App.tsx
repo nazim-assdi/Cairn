@@ -1,1091 +1,313 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AiSettingsModal } from './components/AiSettingsModal';
+import { Code2, Github, MessageSquarePlus, Moon, Search, Sun, Trash2 } from 'lucide-react';
 import { ChatWorkspace } from './components/ChatWorkspace';
-import { DocumentInspector } from './components/DocumentInspector';
-import { MediaStudio } from './components/MediaStudio';
-import { SidebarVault } from './components/SidebarVault';
-import { TopBar } from './components/TopBar';
-import {
-  AiSettings,
-  ChatMessage,
-  ChatSession,
-  CitationRef,
-  DEFAULT_AI_SETTINGS,
-  GEMMA_MODEL_ID,
-  ImageAttachment,
-  ImageStylePreset,
-  MediaArtifact,
-  MediaKind,
-  NeuralModelStatus,
-  ThemeMode,
-  VaultDocument,
-  VideoStylePreset,
-  WorkspaceTab,
-} from './types/workspace';
-import { parseSlashCommand } from './utils/assistantBrain';
-import { inferMediaIntentFromPrompt } from './utils/sceneRenderer';
-import { parseLocalDocument } from './utils/documentParser';
-import {
-  analyzeDocumentsLocally,
-  buildLlmMessages,
-  chunkDocumentPages,
-  detectNaturalMediaRequest,
-  retrieveContextForQuery,
-} from './utils/edgeEngine';
+import { GitHubPanel } from './components/GitHubPanel';
+import { ChatMessage, ChatSession, GEMMA_MODEL_ID, NeuralModelStatus } from './types/workspace';
 import { LocalLlmBridge } from './utils/localLlmClient';
-import {
-  deleteDocumentFromVault,
-  deleteMediaFromVault,
-  deleteSessionFromVault,
-  loadVaultState,
-  restoreSampleDocuments,
-  saveDocumentToVault,
-  saveMediaToVault,
-  saveSessionToVault,
-  wipeEntireVault,
-} from './utils/localVaultDb';
-import { deriveSessionTitle } from './utils/markdownParser';
-import {
-  analyzeLocalAudioFile,
-  analyzeLocalVideoFile,
-  generateLocalAudioArtifact,
-  generateLocalImageArtifact,
-  generateLocalVideoArtifact,
-} from './utils/mediaGenerator';
+import { createChatMessage, deleteChatSession, loadChatSessions, saveChatSession } from './utils/chatHistory';
 
-const THEME_STORAGE_KEY = 'cairn_theme_v1';
-const SETTINGS_STORAGE_KEY = 'cairn_ai_settings_v1';
-function loadInitialAiSettings(): AiSettings {
-  if (typeof window === 'undefined') return DEFAULT_AI_SETTINGS;
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_AI_SETTINGS;
-    const saved = JSON.parse(raw) as Partial<AiSettings>;
-    return {
-      personaId: saved.personaId ?? DEFAULT_AI_SETTINGS.personaId,
-      systemPrompt: saved.systemPrompt ?? DEFAULT_AI_SETTINGS.systemPrompt,
-      responseMode:
-        saved.responseMode === 'balanced' || saved.responseMode === 'thinking'
-          ? saved.responseMode
-          : 'fast',
-      temperature: saved.temperature ?? DEFAULT_AI_SETTINGS.temperature,
-      maxTokens: saved.maxTokens ?? DEFAULT_AI_SETTINGS.maxTokens,
-    };
-  } catch {
-    return DEFAULT_AI_SETTINGS;
-  }
-}
+type GitHubUser = { login: string; name?: string; avatarUrl?: string };
+type GitHubContext = { repo: string; branch: string; path: string; content: string };
 
-function getResponseTokenBudget(settings: AiSettings): number {
-  // Never reduce answer length just because Fast mode is selected.
-  // Respect the user's configured output budget in every response mode.
-  const configured = Number.isFinite(settings.maxTokens) && settings.maxTokens > 0
-    ? settings.maxTokens
-    : DEFAULT_AI_SETTINGS.maxTokens;
-  return Math.max(192, Math.min(configured, 2048));
-}
+const THEME_KEY = 'cairn_chat_theme_v1';
+const BASE_SYSTEM_PROMPT = [
+  'You are Cairn, a capable offline chat and coding assistant powered by Gemma 3 4B Instruct.',
+  'Understand and respond in the same language as the user. Support Bengali, English, and other languages you know.',
+  'Your only tasks are conversation, software engineering, programming, debugging, explaining code, reviewing code, and helping work with GitHub repositories.',
+  'When writing code, provide complete, runnable code where practical. Use correct syntax, sensible error handling, and explain important decisions briefly.',
+  'Never invent files, test results, GitHub actions, or changes that were not actually performed. Be explicit when code has not been run.',
+  'Do not offer or generate images, audio, video, media briefings, or unrelated document/media features.',
+].join('\n');
 
-function getRetrievalLimit(_mode: AiSettings['responseMode']): number {
-  // Keep the best existing retrieval depth for every mode.
-  return 5;
-}
-
-function getResponseTemperature(settings: AiSettings): number {
-  // Preserve the user's configured sampling behavior across all response modes.
-  return settings.temperature;
+function makeSession(title: string, messages: ChatMessage[]): ChatSession {
+  const now = Date.now();
+  return {
+    id: 'session-' + now + '-' + Math.random().toString(36).slice(2, 7),
+    title: title.trim().slice(0, 64) || 'New chat',
+    createdAt: now,
+    updatedAt: now,
+    messages,
+  };
 }
 
 export default function App() {
-  const [documents, setDocuments] = useState<VaultDocument[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [media, setMedia] = useState<MediaArtifact[]>([]);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('chat');
-  const [inspectorDocId, setInspectorDocId] = useState<string | null>(null);
-  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null);
-  const [isHydrated, setIsHydrated] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generationLabel, setGenerationLabel] = useState('');
-  const [livePreviewFrame, setLivePreviewFrame] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof window === 'undefined') return 'light';
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return saved === 'dark' ? 'dark' : 'light';
-  });
-
-  // Cairn uses one fixed local model: Gemma 3 4B Instruct Q4_K_M on native CPU.
+  const [streamingText, setStreamingText] = useState<string | null>(null);
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
-  const [neuralStatusMessage, setNeuralStatusMessage] = useState('');
-  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Gemma 3 4B Instruct · CPU');
-  const [streamingText, setStreamingText] = useState<string | null>(null);
-  const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadInitialAiSettings());
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-
-  const llmBridgeRef = useRef<LocalLlmBridge | null>(null);
+  const [neuralStatusMessage, setNeuralStatusMessage] = useState('Starting Gemma 3 4B…');
+  const [runtimeLabel, setRuntimeLabel] = useState('Gemma 3 4B Instruct · Q4_K_M CPU');
+  const [error, setError] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light');
+  const [search, setSearch] = useState('');
+  const [githubPanelOpen, setGithubPanelOpen] = useState(false);
+  const [githubUser, setGithubUser] = useState<GitHubUser | null>(null);
+  const [githubConnected, setGithubConnected] = useState(false);
+  const [githubContext, setGithubContext] = useState<GitHubContext | null>(null);
+  const bridgeRef = useRef<LocalLlmBridge | null>(null);
   const sessionsRef = useRef<ChatSession[]>([]);
-  const activeSessionIdRef = useRef<string | null>(null);
+  const activeIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
-
-  useEffect(() => {
-    activeSessionIdRef.current = activeSessionId;
-  }, [activeSessionId]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    }
-  }, [theme]);
-
-  const activeSession = useMemo(
-    () => sessions.find((s) => s.id === activeSessionId) ?? null,
-    [sessions, activeSessionId]
-  );
-
+  const activeSession = useMemo(() => sessions.find((item) => item.id === activeSessionId) ?? null, [sessions, activeSessionId]);
   const messages = activeSession?.messages ?? [];
+  const filteredSessions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...sessions]
+      .filter((session) => !q || session.title.toLowerCase().includes(q) || session.messages.some((message) => message.content.toLowerCase().includes(q)))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [sessions, search]);
+
+  useEffect(() => { sessionsRef.current = sessions; }, [sessions]);
+  useEffect(() => { activeIdRef.current = activeSessionId; }, [activeSessionId]);
+
+  useEffect(() => {
+    let live = true;
+    loadChatSessions().then((loaded) => {
+      if (!live) return;
+      setSessions(loaded);
+      sessionsRef.current = loaded;
+      if (loaded[0]) {
+        setActiveSessionId(loaded[0].id);
+        activeIdRef.current = loaded[0].id;
+      }
+      setHydrated(true);
+    }).catch((err) => {
+      if (live) {
+        setError(err instanceof Error ? err.message : 'Could not load chat history.');
+        setHydrated(true);
+      }
+    });
+
+    window.cairnGitHub?.getStatus().then((status) => {
+      if (!live) return;
+      setGithubConnected(status.connected);
+      setGithubUser(status.user ?? null);
+    }).catch(() => undefined);
+
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
 
   useEffect(() => {
     let disposed = false;
     let loading = false;
     let ready = false;
-
-    const bridge = new LocalLlmBridge((evt) => {
+    const bridge = new LocalLlmBridge((event) => {
       if (disposed) return;
-      setNeuralStatus(evt.status);
-      setNeuralProgress(evt.progress);
-      if (evt.message) setNeuralStatusMessage(evt.message);
-      if (evt.status === 'loading') loading = true;
-      if (evt.status === 'ready') {
+      setNeuralStatus(event.status);
+      setNeuralProgress(event.progress);
+      if (event.message) setNeuralStatusMessage(event.message);
+      if (event.runtimeLabel) setRuntimeLabel(event.runtimeLabel);
+      if (event.status === 'loading') loading = true;
+      if (event.status === 'ready') {
         loading = false;
         ready = true;
-        setStatusError(null);
-        setActiveRuntimeLabel(evt.runtimeLabel || 'Gemma 3 4B');
-        setNeuralStatusMessage(
-          `${evt.runtimeLabel || 'Gemma 3 4B Instruct · CPU'} ready · native CPU · saved model cache enabled.`
-        );
+        setError('');
+        setNeuralStatusMessage((event.runtimeLabel || 'Gemma 3 4B') + ' ready · offline CPU');
       }
-      if (evt.status === 'error') {
+      if (event.status === 'error') {
         loading = false;
         ready = false;
-        setStatusError(evt.message || 'The local Gemma 3 4B model could not be loaded.');
+        setError(event.message || 'Gemma 3 4B could not start.');
       }
     });
-    llmBridgeRef.current = bridge;
-
-    const loadGemma = () => {
+    bridgeRef.current = bridge;
+    const loadModel = () => {
       if (disposed || loading || ready) return;
       loading = true;
-      setStatusError(null);
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Loading the single Gemma 3 4B Instruct Q4_K_M native CPU model...');
+      setNeuralStatusMessage('Loading Gemma 3 4B Instruct Q4_K_M on CPU…');
       bridge.loadModel(GEMMA_MODEL_ID);
     };
-
-    // On first launch, use the persistent cache or download the model once.
-    loadGemma();
-
-    // Retry automatically when internet connectivity returns after a failed first download.
-    const retryWhenOnline = () => {
-      if (!ready && !loading) loadGemma();
-    };
-    window.addEventListener('online', retryWhenOnline);
-
+    loadModel();
+    const retryOnline = () => { if (!ready && !loading) loadModel(); };
+    window.addEventListener('online', retryOnline);
     return () => {
       disposed = true;
-      window.removeEventListener('online', retryWhenOnline);
+      window.removeEventListener('online', retryOnline);
       bridge.dispose();
+      bridgeRef.current = null;
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    loadVaultState().then((state) => {
-      if (!active) return;
-      setDocuments(state.documents);
-      setSessions(state.sessions);
-      sessionsRef.current = state.sessions;
-      const initialSessionId = state.sessions[0]?.id ?? null;
-      setActiveSessionId(initialSessionId);
-      activeSessionIdRef.current = initialSessionId;
-      setMedia(state.media);
-      if (state.documents[0]) {
-        setInspectorDocId(state.documents[0].id);
-      }
-      setIsHydrated(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const allChunks = useMemo(() => {
-    return documents.flatMap((doc) =>
-      chunkDocumentPages(doc.id, doc.name, doc.format, doc.pages)
-    );
-  }, [documents]);
-
-  const selectedDocs = useMemo(
-    () => documents.filter((d) => d.selected),
-    [documents]
-  );
-
-  const mediaMap = useMemo(() => {
-    const map = new Map<string, MediaArtifact>();
-    for (const item of media) {
-      map.set(item.id, item);
-    }
-    return map;
-  }, [media]);
-
-  const commitSessionUpdate = async (
-    targetId: string | null,
-    titleHint: string,
-    updater: (prevMsgs: ChatMessage[]) => ChatMessage[]
-  ): Promise<{ sessionId: string; messages: ChatMessage[] }> => {
-    const now = Date.now();
-    const existing = targetId
-      ? sessionsRef.current.find((s) => s.id === targetId)
-      : undefined;
-
-    if (existing) {
-      const nextMsgs = updater(existing.messages);
-      const updatedSession: ChatSession = {
-        ...existing,
-        updatedAt: now,
-        messages: nextMsgs,
-      };
-      const nextList = [
-        updatedSession,
-        ...sessionsRef.current.filter((s) => s.id !== existing.id),
-      ];
-      sessionsRef.current = nextList;
-      setSessions(nextList);
-      await saveSessionToVault(updatedSession);
-      return { sessionId: updatedSession.id, messages: nextMsgs };
-    }
-
-    const newSessionId = `session-${now}-${Math.random().toString(36).slice(2, 6)}`;
-    const nextMsgs = updater([]);
-    const created: ChatSession = {
-      id: newSessionId,
-      title: deriveSessionTitle(titleHint),
-      createdAt: now,
-      updatedAt: now,
-      messages: nextMsgs,
-    };
-    const nextList = [created, ...sessionsRef.current];
-    sessionsRef.current = nextList;
-    activeSessionIdRef.current = newSessionId;
-    setSessions(nextList);
-    setActiveSessionId(newSessionId);
-    await saveSessionToVault(created);
-    return { sessionId: newSessionId, messages: nextMsgs };
+  const persistSession = async (session: ChatSession) => {
+    const next = [session, ...sessionsRef.current.filter((item) => item.id !== session.id)]
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    sessionsRef.current = next;
+    setSessions(next);
+    await saveChatSession(session);
   };
 
   const handleNewChat = () => {
     setActiveSessionId(null);
-    activeSessionIdRef.current = null;
-    setActiveTab('chat');
-    setStatusError(null);
+    activeIdRef.current = null;
+    setStreamingText(null);
+    setError('');
   };
 
   const handleSelectSession = (id: string) => {
     setActiveSessionId(id);
-    activeSessionIdRef.current = id;
-    setActiveTab('chat');
-  };
-
-  const handleRenameSession = async (id: string, title: string) => {
-    const existing = sessionsRef.current.find((s) => s.id === id);
-    if (!existing) return;
-    const updated: ChatSession = { ...existing, title };
-    const nextList = sessionsRef.current.map((s) => (s.id === id ? updated : s));
-    sessionsRef.current = nextList;
-    setSessions(nextList);
-    await saveSessionToVault(updated);
-  };
-
-  const handleSaveSettings = (next: AiSettings) => {
-    setAiSettings(next);
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota issues
-      }
-    }
-  };
-
-  const handleTogglePinSession = async (id: string) => {
-    const existing = sessionsRef.current.find((s) => s.id === id);
-    if (!existing) return;
-    const updated: ChatSession = { ...existing, pinned: !existing.pinned };
-    const nextList = sessionsRef.current.map((s) => (s.id === id ? updated : s));
-    sessionsRef.current = nextList;
-    setSessions(nextList);
-    await saveSessionToVault(updated);
+    activeIdRef.current = id;
+    setStreamingText(null);
   };
 
   const handleDeleteSession = async (id: string) => {
-    await deleteSessionFromVault(id);
-    const remaining = sessionsRef.current.filter((s) => s.id !== id);
-    sessionsRef.current = remaining;
-    setSessions(remaining);
-    if (activeSessionIdRef.current === id) {
-      const nextId = remaining[0]?.id ?? null;
+    await deleteChatSession(id);
+    const next = sessionsRef.current.filter((item) => item.id !== id);
+    sessionsRef.current = next;
+    setSessions(next);
+    if (activeIdRef.current === id) {
+      const nextId = next[0]?.id ?? null;
       setActiveSessionId(nextId);
-      activeSessionIdRef.current = nextId;
+      activeIdRef.current = nextId;
+    }
+  };
+
+  const handleSendQuery = async (query: string) => {
+    const prompt = query.trim();
+    if (!prompt || isGenerating || neuralStatus !== 'ready' || !bridgeRef.current) return;
+    setError('');
+    const userMessage = createChatMessage('user', prompt);
+    const existing = activeIdRef.current ? sessionsRef.current.find((item) => item.id === activeIdRef.current) : undefined;
+    const previous = existing?.messages ?? [];
+    const currentSession = existing
+      ? { ...existing, updatedAt: Date.now(), messages: [...previous, userMessage] }
+      : makeSession(prompt, [userMessage]);
+    activeIdRef.current = currentSession.id;
+    setActiveSessionId(currentSession.id);
+    await persistSession(currentSession);
+
+    const systemParts = [BASE_SYSTEM_PROMPT];
+    if (githubContext) {
+      const clipped = githubContext.content.length > 22000
+        ? githubContext.content.slice(0, 22000) + '\n\n[File context truncated at 22,000 characters.]'
+        : githubContext.content;
+      systemParts.push(
+        'CURRENT GITHUB CODING CONTEXT (read from the connected repository; do not claim to have changed it unless the user explicitly commits through the GitHub panel):',
+        'Repository: ' + githubContext.repo,
+        'Branch: ' + githubContext.branch,
+        'File: ' + githubContext.path,
+        'File content:',
+        clipped
+      );
+    }
+
+    const history = [...previous, userMessage].slice(-12).map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+    const requestMessages = [
+      { role: 'system' as const, content: systemParts.join('\n\n') },
+      ...history,
+    ];
+
+    setIsGenerating(true);
+    setStreamingText('');
+    try {
+      const answer = await bridgeRef.current.generate(
+        requestMessages,
+        (partial) => setStreamingText(partial),
+        { maxNewTokens: 384, temperature: 0.2 }
+      );
+      const assistantMessage = createChatMessage('assistant', answer || 'No response was generated.');
+      const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
+      await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, assistantMessage] });
+      setStreamingText(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gemma could not generate a response.';
+      setError(message);
+      const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
+      await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Generation error: ' + message)] });
+      setStreamingText(null);
+    } finally {
+      setIsGenerating(false);
     }
   };
 
   const handleRetryModel = () => {
-    setStatusError(null);
-    llmBridgeRef.current?.loadModel(GEMMA_MODEL_ID);
+    setError('');
+    bridgeRef.current?.loadModel(GEMMA_MODEL_ID);
   };
 
-  const handleStopGeneration = () => {
-    llmBridgeRef.current?.interrupt();
+  const handleStopGeneration = () => bridgeRef.current?.interrupt();
+
+  const handleConnected = (user: GitHubUser) => {
+    setGithubUser(user);
+    setGithubConnected(true);
   };
-
-  const handleUploadFiles = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-
-    setIsUploading(true);
-    setStatusError(null);
-
-    const addedDocs: VaultDocument[] = [];
-    const errors: string[] = [];
-
-    for (const file of files) {
-      try {
-        const { doc } = await parseLocalDocument(file);
-        await saveDocumentToVault(doc);
-        addedDocs.push(doc);
-      } catch (err) {
-        errors.push(
-          err instanceof Error ? err.message : `Failed to parse ${file.name}`
-        );
-      }
-    }
-
-    if (addedDocs.length > 0) {
-      setDocuments((prev) => [...addedDocs, ...prev]);
-      setInspectorDocId(addedDocs[0].id);
-    }
-
-    if (errors.length > 0) {
-      setStatusError(errors.join(' '));
-    }
-
-    setIsUploading(false);
+  const handleDisconnected = () => {
+    setGithubUser(null);
+    setGithubConnected(false);
+    setGithubContext(null);
   };
-
-  const handleToggleDocument = async (id: string) => {
-    let updatedDoc: VaultDocument | undefined;
-    setDocuments((prev) =>
-      prev.map((d) => {
-        if (d.id === id) {
-          updatedDoc = { ...d, selected: !d.selected };
-          return updatedDoc;
-        }
-        return d;
-      })
-    );
-    if (updatedDoc) {
-      await saveDocumentToVault(updatedDoc);
-    }
-  };
-
-  const handleSelectAll = async (selected: boolean) => {
-    const next = documents.map((d) => ({ ...d, selected }));
-    setDocuments(next);
-    for (const doc of next) {
-      await saveDocumentToVault(doc);
-    }
-  };
-
-  const handleDeleteDocument = async (id: string) => {
-    await deleteDocumentFromVault(id);
-    setDocuments((prev) => {
-      const remaining = prev.filter((d) => d.id !== id);
-      if (inspectorDocId === id) {
-        setInspectorDocId(remaining[0]?.id ?? null);
-      }
-      return remaining;
-    });
-  };
-
-  const handleRestoreSamples = async () => {
-    setStatusError(null);
-    const seeded = await restoreSampleDocuments();
-    setDocuments((prev) => {
-      const existingIds = new Set(prev.map((d) => d.id));
-      const missing = seeded.filter((s) => !existingIds.has(s.id));
-      return [...missing, ...prev];
-    });
-  };
-
-  const handleWipeVault = async () => {
-    await wipeEntireVault();
-    setDocuments([]);
-    sessionsRef.current = [];
-    setSessions([]);
-    setActiveSessionId(null);
-    activeSessionIdRef.current = null;
-    setMedia([]);
-    setInspectorDocId(null);
-    setHighlightedChunkId(null);
-  };
-
-  const generateAssistantResponse = async (
-    query: string,
-    targetSessionId: string,
-    priorHistory: ChatMessage[],
-    attachments?: ImageAttachment[]
-  ) => {
-    const slash = parseSlashCommand(query);
-    if (
-      slash.command === '/image' ||
-      slash.command === '/audio' ||
-      slash.command === '/video'
-    ) {
-      const kind = slash.command.slice(1) as MediaKind;
-      await handleGenerateMedia(
-        kind,
-        slash.args || 'Executive Document Briefing Visual',
-        {
-          postToChat: true,
-          sessionId: targetSessionId,
-        }
-      );
-      return;
-    }
-
-    const naturalMedia = detectNaturalMediaRequest(query);
-    if (naturalMedia) {
-      await handleGenerateMedia(naturalMedia, query, {
-        postToChat: true,
-        sessionId: targetSessionId,
-      });
-      return;
-    }
-
-    if (neuralStatus !== 'ready' || !llmBridgeRef.current) {
-      const message = neuralStatus === 'loading'
-        ? 'The local Gemma 3 4B model is downloading or loading from its saved cache. Please wait for Ready offline.'
-        : neuralStatus === 'error'
-          ? `${neuralStatusMessage || 'The local Gemma 3 4B runtime could not start.'} Use Retry Local Model after addressing this error.`
-          : 'The local Gemma 3 4B model is not ready. Connect to the internet for its first model download; cached files are reused on later launches.';
-      setStatusError(message);
-      await commitSessionUpdate(targetSessionId, query, (prev) => [
-        ...prev,
-        {
-          id: `msg-a-${Date.now() + 1}`,
-          role: 'assistant',
-          content: message,
-          createdAt: Date.now() + 1,
-          intent: 'general',
-          engineLabel: activeRuntimeLabel,
-        },
-      ]);
-      return;
-    }
-
-    if (attachments && attachments.length > 0) {
-      const message = 'Gemma 3 4B is a text-and-code model and cannot inspect image pixels. Remove the image attachment and send the text prompt.';
-      setStatusError(message);
-      await commitSessionUpdate(targetSessionId, query, (prev) => [
-        ...prev,
-        {
-          id: `msg-a-${Date.now() + 1}`,
-          role: 'assistant',
-          content: message,
-          createdAt: Date.now() + 1,
-          intent: 'general',
-          engineLabel: activeRuntimeLabel,
-        },
-      ]);
-      return;
-    }
-
-    setIsGenerating(true);
-    setStreamingText('');
-    const rag = retrieveContextForQuery(
-      query,
-      selectedDocs,
-      allChunks,
-      getRetrievalLimit(aiSettings.responseMode)
-    );
-    const llmMessages = buildLlmMessages(
-      query,
-      priorHistory,
-      rag.contextBlock,
-      selectedDocs,
-      aiSettings.systemPrompt,
-      aiSettings.responseMode
-    );
-
-    try {
-      const finalAnswer = await llmBridgeRef.current.generate(
-        llmMessages,
-        (partial) => setStreamingText(partial),
-        {
-          maxNewTokens: getResponseTokenBudget(aiSettings),
-          temperature: getResponseTemperature(aiSettings),
-        }
-      );
-      setStreamingText(null);
-      setIsGenerating(false);
-      await commitSessionUpdate(targetSessionId, query, (prev) => [
-        ...prev,
-        {
-          id: `msg-a-${Date.now() + 1}`,
-          role: 'assistant',
-          content: finalAnswer || 'Generation stopped before producing output.',
-          createdAt: Date.now() + 1,
-          citations: rag.citations,
-          extractedMetrics: rag.extractedMetrics,
-          keyThemes: rag.keyThemes,
-          suggestedFollowUps: ['Make it shorter', 'Write an email summary'],
-          intent: 'general',
-          scopedDocNames: selectedDocs.map((d) => d.name),
-          engineLabel: activeRuntimeLabel,
-        },
-      ]);
-      return;
-    } catch (error) {
-      setStreamingText(null);
-      setIsGenerating(false);
-      const message = error instanceof Error ? error.message : 'Local Gemma 3 4B generation failed.';
-      setStatusError(message);
-      await commitSessionUpdate(targetSessionId, query, (prev) => [
-        ...prev,
-        {
-          id: `msg-a-${Date.now() + 1}`,
-          role: 'assistant',
-          content: `Local Gemma 3 4B error: ${message}`,
-          createdAt: Date.now() + 1,
-          intent: 'general',
-          engineLabel: activeRuntimeLabel,
-        },
-      ]);
-      return;
-    }
-
-  };
-
-  const handleSendQuery = async (
-    query: string,
-    attachments?: ImageAttachment[]
-  ) => {
-    const userMsg: ChatMessage = {
-      id: `msg-u-${Date.now()}`,
-      role: 'user',
-      content: query,
-      createdAt: Date.now(),
-      attachments,
-    };
-
-    const { sessionId, messages: updatedMsgs } = await commitSessionUpdate(
-      activeSessionIdRef.current,
-      query,
-      (prev) => [...prev, userMsg]
-    );
-    const priorHistory = updatedMsgs.slice(0, -1);
-    await generateAssistantResponse(
-      query,
-      sessionId,
-      priorHistory,
-      attachments
-    );
-  };
-
-  const handleEditUserMessage = async (
-    messageId: string,
-    newContent: string
-  ) => {
-    if (!activeSession || isGenerating) return;
-    const targetIdx = activeSession.messages.findIndex(
-      (m) => m.id === messageId
-    );
-    if (targetIdx < 0) return;
-    const original = activeSession.messages[targetIdx];
-    const updatedUserMsg: ChatMessage = {
-      ...original,
-      content: newContent,
-      createdAt: Date.now(),
-    };
-    const keptMessages = [
-      ...activeSession.messages.slice(0, targetIdx),
-      updatedUserMsg,
-    ];
-    const priorHistory = keptMessages.slice(0, -1);
-
-    await commitSessionUpdate(activeSession.id, newContent, () => keptMessages);
-    await generateAssistantResponse(
-      newContent,
-      activeSession.id,
-      priorHistory,
-      original.attachments
-    );
-  };
-
-  const handleRegenerateMessage = async (assistantMessageId: string) => {
-    if (!activeSession || isGenerating) return;
-    const targetIdx = activeSession.messages.findIndex(
-      (m) => m.id === assistantMessageId
-    );
-    if (targetIdx <= 0) return;
-
-    let promptIdx = targetIdx - 1;
-    while (promptIdx >= 0 && activeSession.messages[promptIdx].role !== 'user') {
-      promptIdx -= 1;
-    }
-    if (promptIdx < 0) return;
-
-    const targetUserMsg = activeSession.messages[promptIdx];
-    const keptMessages = activeSession.messages.slice(0, promptIdx + 1);
-    const priorHistory = keptMessages.slice(0, -1);
-
-    await commitSessionUpdate(
-      activeSession.id,
-      targetUserMsg.content,
-      () => keptMessages
-    );
-    await generateAssistantResponse(
-      targetUserMsg.content,
-      activeSession.id,
-      priorHistory,
-      targetUserMsg.attachments
-    );
-  };
-
-  const handleGenerateMedia = async (
-    kind: MediaKind,
-    prompt: string,
-    options?: {
-      stylePreset?: ImageStylePreset;
-      videoStyle?: VideoStylePreset;
-      aspectRatio?: '16:9' | '1:1';
-      durationSec?: number;
-      highlights?: string[];
-      postToChat?: boolean;
-      sessionId?: string;
-    }
-  ) => {
-    const postToChat = options?.postToChat ?? true;
-    setIsGenerating(true);
-    setStatusError(null);
-
-    try {
-      let artifact: MediaArtifact;
-      const inferredIntent = inferMediaIntentFromPrompt(prompt);
-      const effectiveImagePreset: ImageStylePreset =
-        options?.stylePreset ??
-        (inferredIntent === 'briefing' ? 'briefing' : 'artwork');
-      const effectiveVideoStyle: VideoStylePreset =
-        options?.videoStyle ??
-        (inferredIntent === 'briefing' ? 'briefing' : 'scene');
-
-      const needsDocSummary =
-        kind === 'audio' ||
-        (kind === 'image' &&
-          (effectiveImagePreset === 'briefing' ||
-            effectiveImagePreset === 'network' ||
-            effectiveImagePreset === 'metrics')) ||
-        (kind === 'video' && effectiveVideoStyle === 'briefing');
-
-      const summaryContext = needsDocSummary
-        ? analyzeDocumentsLocally(
-            prompt || 'summarize key findings and metrics',
-            selectedDocs,
-            allChunks
-          )
-        : null;
-
-      const cleanDisplayTitle =
-        prompt.trim().length > 0
-          ? prompt.trim().length > 64 && summaryContext
-            ? summaryContext.briefingTitle
-            : prompt.trim()
-          : summaryContext?.briefingTitle || 'Local Visual Creation';
-
-      if (kind === 'image') {
-        const isCreativeImg =
-          effectiveImagePreset === 'artwork' || effectiveImagePreset === 'poster';
-        setGenerationLabel(
-          isCreativeImg
-            ? 'Rendering local PNG scene...'
-            : 'Rendering local PNG infographic...'
-        );
-        artifact = await generateLocalImageArtifact({
-          prompt: cleanDisplayTitle,
-          docs: isCreativeImg ? [] : selectedDocs,
-          stylePreset: effectiveImagePreset,
-          aspectRatio: options?.aspectRatio ?? '16:9',
-          highlights:
-            options?.highlights && options.highlights.length > 0
-              ? options.highlights
-              : summaryContext?.briefingBullets,
-        });
-      } else if (kind === 'audio') {
-        setGenerationLabel('Synthesizing local WAV audio briefing...');
-        const script =
-          prompt.length > 60
-            ? prompt
-            : `${summaryContext?.briefingTitle || cleanDisplayTitle}. ${(
-                summaryContext?.briefingBullets ?? []
-              )
-                .slice(0, 3)
-                .join(' ')}`;
-        artifact = await generateLocalAudioArtifact({
-          title: `Audio Brief: ${cleanDisplayTitle}`,
-          scriptText: script,
-          docs: selectedDocs,
-          durationSec: options?.durationSec ?? 5,
-        });
-      } else {
-        const isCreativeVid =
-          effectiveVideoStyle === 'scene' || effectiveVideoStyle === 'motion';
-        setGenerationLabel(
-          isCreativeVid
-            ? 'Rendering animated WebM video (0%)...'
-            : 'Encoding local WebM video briefing (0%)...'
-        );
-        const slides = isCreativeVid
-          ? [
-              { heading: cleanDisplayTitle, body: prompt.trim() || cleanDisplayTitle },
-              {
-                heading: cleanDisplayTitle,
-                body: 'Generated locally on device · WebM 24 fps',
-              },
-            ]
-          : [
-              {
-                heading: summaryContext?.briefingTitle || cleanDisplayTitle,
-                body:
-                  selectedDocs.length > 0
-                    ? `Local synthesis across ${selectedDocs
-                        .map((d) => d.name)
-                        .join(', ')}.`
-                    : cleanDisplayTitle,
-              },
-              ...(summaryContext?.briefingBullets ?? [])
-                .slice(0, 3)
-                .map((b, idx) => ({
-                  heading: `Key Finding 0${idx + 1}`,
-                  body: b,
-                })),
-            ];
-        artifact = await generateLocalVideoArtifact({
-          title:
-            effectiveVideoStyle === 'briefing'
-              ? `Video Recap: ${cleanDisplayTitle}`
-              : cleanDisplayTitle,
-          slides,
-          docs: isCreativeVid ? [] : selectedDocs,
-          videoStyle: effectiveVideoStyle,
-          durationSec: options?.durationSec ?? 4,
-          onProgress: (pct) =>
-            setGenerationLabel(
-              isCreativeVid
-                ? `Rendering animated WebM video (${pct}%)...`
-                : `Encoding local WebM video briefing (${pct}%)...`
-            ),
-          onFramePreview: (frameUrl) => setLivePreviewFrame(frameUrl),
-        });
-      }
-
-      await saveMediaToVault(artifact);
-      setMedia((prev) => [artifact, ...prev]);
-
-      if (postToChat) {
-        const mediaMsg: ChatMessage = {
-          id: `msg-m-${Date.now()}`,
-          role: 'assistant',
-          content:
-            artifact.sourceDocIds.length > 0
-              ? `Generated ${kind} artifact locally from ${
-                  artifact.sourceDocIds.length
-                } selected document${
-                  artifact.sourceDocIds.length > 1 ? 's' : ''
-                }.`
-              : `Generated ${kind} "${artifact.title}" locally on device.`,
-          createdAt: Date.now(),
-          mediaIds: [artifact.id],
-          intent: 'media',
-          scopedDocNames:
-            artifact.sourceDocIds.length > 0
-              ? selectedDocs.map((d) => d.name)
-              : [],
-          engineLabel: 'Cairn Local Media',
-        };
-        await commitSessionUpdate(
-          options?.sessionId ?? activeSessionIdRef.current,
-          cleanDisplayTitle,
-          (prev) => [...prev, mediaMsg]
-        );
-      }
-    } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Local media generation failed.'
-      );
-    } finally {
-      setIsGenerating(false);
-      setGenerationLabel('');
-      setLivePreviewFrame(null);
-    }
-  };
-
-  const handleUploadLocalMedia = async (file: File) => {
-    setIsGenerating(true);
-    setStatusError(null);
-    setGenerationLabel(`Analyzing ${file.name} locally...`);
-
-    try {
-      const isVideo =
-        file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
-      const artifact = isVideo
-        ? await analyzeLocalVideoFile(file)
-        : await analyzeLocalAudioFile(file);
-
-      await saveMediaToVault(artifact);
-      setMedia((prev) => [artifact, ...prev]);
-
-      const msg: ChatMessage = {
-        id: `msg-m-${Date.now()}`,
-        role: 'assistant',
-        content: `Processed local ${artifact.kind} file "${file.name}" on-device (${
-          artifact.durationSec ? `${artifact.durationSec}s` : 'metadata ready'
-        }).`,
-        createdAt: Date.now(),
-        mediaIds: [artifact.id],
-        intent: 'media',
-        engineLabel: 'Cairn Local Media',
-      };
-      await commitSessionUpdate(
-        activeSessionIdRef.current,
-        `Media: ${file.name}`,
-        (prev) => [...prev, msg]
-      );
-    } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : `Could not analyze ${file.name}.`
-      );
-    } finally {
-      setIsGenerating(false);
-      setGenerationLabel('');
-    }
-  };
-
-  const handleDeleteMedia = async (id: string) => {
-    await deleteMediaFromVault(id);
-    setMedia((prev) => prev.filter((m) => m.id !== id));
-  };
-
-  const handleOpenCitation = (citation: CitationRef) => {
-    setInspectorDocId(citation.documentId);
-    setHighlightedChunkId(citation.chunkId);
-    setActiveTab('inspector');
-  };
-
-  const handleClearChat = async () => {
-    if (!activeSessionIdRef.current) return;
-    await handleDeleteSession(activeSessionIdRef.current);
-  };
-
-  const handleExportThread = () => {
-    if (!activeSession || activeSession.messages.length === 0) return;
-    const lines: string[] = [
-      `# ${activeSession.title}`,
-      '',
-      ...activeSession.messages.flatMap((m) => [
-        `## ${m.role === 'user' ? 'User' : m.engineLabel || 'Cairn AI'}`,
-        '',
-        m.content,
-        '',
-      ]),
-    ];
-    const blob = new Blob([lines.join('\n')], {
-      type: 'text/markdown;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const safeName = activeSession.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    link.href = url;
-    link.download = `${safeName || 'cairn-chat'}.md`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
+  const githubContextLabel = githubContext ? githubContext.repo + ' · ' + githubContext.path : '';
 
   return (
-    <div className="h-screen w-full flex overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SidebarVault
-        documents={documents}
-        sessions={sessions}
-        activeSessionId={activeSessionId}
-        activeTab={activeTab}
-        theme={theme}
-        onToggleTheme={() =>
-          setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-        }
-        onNewChat={handleNewChat}
-        onSelectSession={handleSelectSession}
-        onRenameSession={handleRenameSession}
-        onTogglePinSession={handleTogglePinSession}
-        onDeleteSession={handleDeleteSession}
-        onSelectTab={setActiveTab}
-        onUploadFiles={handleUploadFiles}
-        onToggleDocument={handleToggleDocument}
-        onSelectAll={handleSelectAll}
-        onDeleteDocument={handleDeleteDocument}
-        onInspectDocument={(id) => {
-          setInspectorDocId(id);
-          setHighlightedChunkId(null);
-          setActiveTab('inspector');
-        }}
-        onRestoreSamples={handleRestoreSamples}
-        onWipeVault={handleWipeVault}
-        isUploading={isUploading}
-        mediaCount={media.length}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-      />
-
-      <div className="flex-1 flex flex-col min-w-0 h-full">
-        <TopBar
-          activeTab={activeTab}
-          activeSessionTitle={activeSession?.title}
-          selectedDocCount={selectedDocs.length}
-          totalDocCount={documents.length}
-          isUploading={isUploading}
-          theme={theme}
-          onToggleTheme={() =>
-            setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-          }
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          onUploadFiles={handleUploadFiles}
-          onSelectTab={setActiveTab}
-        />
-
-        {statusError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 shrink-0"
-          >
-            <span>{statusError}</span>
-            <button
-              type="button"
-              onClick={() => setStatusError(null)}
-              className="font-semibold hover:underline shrink-0 cursor-pointer"
-            >
-              Dismiss
-            </button>
+    <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 max-sm:w-16">
+        <div className="flex h-16 items-center gap-2 border-b border-slate-200 px-4 dark:border-slate-800 max-sm:justify-center max-sm:px-2">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-950 text-white dark:bg-white dark:text-slate-950"><Code2 className="h-5 w-5"/></div>
+          <div className="min-w-0 max-sm:hidden"><p className="text-sm font-bold tracking-tight">Cairn</p><p className="text-[10px] text-slate-500">Chat + Code</p></div>
+        </div>
+        <div className="space-y-2 border-b border-slate-200 p-3 dark:border-slate-800">
+          <button type="button" onClick={handleNewChat} className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"><MessageSquarePlus className="h-4 w-4"/><span className="max-sm:hidden">New chat</span></button>
+          <button type="button" onClick={() => setGithubPanelOpen(true)} className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-900"><Github className="h-4 w-4"/><span className="max-sm:hidden">{githubConnected ? (githubUser?.login || 'GitHub connected') : 'Connect GitHub'}</span></button>
+        </div>
+        <div className="flex items-center gap-2 px-3 pb-2 pt-3 max-sm:hidden"><Search className="h-3.5 w-3.5 text-slate-400"/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search chats" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-slate-400"/></div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2 max-sm:hidden">
+          <p className="px-2 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Recent chats</p>
+          {filteredSessions.map((session) => <div key={session.id} className={'group flex items-center gap-1 rounded-lg ' + (session.id === activeSessionId ? 'bg-slate-100 dark:bg-slate-900' : 'hover:bg-slate-50 dark:hover:bg-slate-900/70')}>
+            <button type="button" onClick={() => handleSelectSession(session.id)} className="min-w-0 flex-1 truncate px-2.5 py-2.5 text-left text-xs text-slate-700 dark:text-slate-300">{session.title}</button>
+            <button type="button" onClick={() => void handleDeleteSession(session.id)} aria-label="Delete chat" className="mr-1 rounded p-1.5 text-slate-400 opacity-0 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 dark:hover:bg-red-950/40"><Trash2 className="h-3 w-3"/></button>
+          </div>)}
+          {!filteredSessions.length && <p className="px-2 py-3 text-xs text-slate-400">No chat history yet.</p>}
+        </div>
+        <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+          <div className="mb-2 flex items-center gap-2 px-1 max-sm:justify-center">
+            <span className={'h-2 w-2 rounded-full ' + (neuralStatus === 'ready' ? 'bg-emerald-500' : neuralStatus === 'error' ? 'bg-red-500' : 'bg-amber-500')}/>
+            <span className="truncate text-[10px] text-slate-500 max-sm:hidden">{neuralStatus === 'ready' ? 'Gemma ready · offline' : neuralStatus === 'loading' ? 'Loading Gemma…' : neuralStatus === 'error' ? 'Model error' : 'Starting…'}</span>
           </div>
-        )}
+          <button type="button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme" className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">{theme === 'dark' ? <Sun className="h-4 w-4"/> : <Moon className="h-4 w-4"/>}<span className="max-sm:hidden">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
+        </div>
+      </aside>
 
-        {!isHydrated ? (
-          <main className="flex-1 flex items-center justify-center p-8">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Opening local IndexedDB vault...
-            </p>
-          </main>
-        ) : (
-          <main className="flex-1 flex flex-col min-h-0">
-            {activeTab === 'chat' && (
-              <ChatWorkspace
-                messages={messages}
-                mediaMap={mediaMap}
-                selectedDocs={selectedDocs}
-                isGenerating={isGenerating}
-                generationLabel={generationLabel}
-                livePreviewFrame={livePreviewFrame}
-                streamingText={streamingText}
-                neuralStatus={neuralStatus}
-                neuralProgress={neuralProgress}
-                neuralStatusMessage={neuralStatusMessage}
-                aiSettings={aiSettings}
-                onOpenSettings={() => setSettingsModalOpen(true)}
-                onChangeResponseMode={(responseMode) =>
-                  handleSaveSettings({ ...aiSettings, responseMode })
-                }
-                onRetryModel={handleRetryModel}
-                onStopGeneration={handleStopGeneration}
-                onSendQuery={handleSendQuery}
-                onEditUserMessage={handleEditUserMessage}
-                onRegenerateMessage={handleRegenerateMessage}
-                onExportThread={handleExportThread}
-                onUploadDocuments={handleUploadFiles}
-                onGenerateMediaFromPrompt={(kind, prompt, opts) =>
-                  handleGenerateMedia(kind, prompt, { ...opts, postToChat: true })
-                }
-                onUploadLocalMedia={handleUploadLocalMedia}
-                onOpenCitation={handleOpenCitation}
-                onClearChat={handleClearChat}
-                onDeleteMedia={handleDeleteMedia}
-              />
-            )}
-
-            {activeTab === 'inspector' && (
-              <DocumentInspector
-                documents={documents}
-                chunks={allChunks}
-                activeDocId={inspectorDocId}
-                highlightedChunkId={highlightedChunkId}
-                onSelectDoc={(id) => {
-                  setInspectorDocId(id);
-                  setHighlightedChunkId(null);
-                }}
-                onAskAboutDoc={(docName) => {
-                  setActiveTab('chat');
-                  handleSendQuery(`Summarize ${docName}`);
-                }}
-              />
-            )}
-
-            {activeTab === 'media' && (
-              <MediaStudio
-                media={media}
-                selectedDocs={selectedDocs}
-                isGenerating={isGenerating}
-                generationLabel={generationLabel}
-                livePreviewFrame={livePreviewFrame}
-                onGenerateMedia={(kind, prompt, opts) =>
-                  handleGenerateMedia(kind, prompt, {
-                    ...opts,
-                    postToChat: false,
-                  })
-                }
-                onUploadLocalMedia={handleUploadLocalMedia}
-                onDeleteMedia={handleDeleteMedia}
-              />
-            )}
-          </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {error && <div role="alert" className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"><span>{error}</span><button type="button" onClick={() => setError('')} className="font-semibold">Dismiss</button></div>}
+        {!hydrated ? <div className="grid flex-1 place-items-center text-xs text-slate-500">Loading local chat history…</div> : (
+          <ChatWorkspace
+            messages={messages}
+            isGenerating={isGenerating}
+            streamingText={streamingText}
+            neuralStatus={neuralStatus}
+            neuralProgress={neuralProgress}
+            neuralStatusMessage={neuralStatusMessage}
+            activeRuntimeLabel={runtimeLabel}
+            githubConnected={githubConnected}
+            githubContextLabel={githubContextLabel}
+            onSendQuery={handleSendQuery}
+            onStopGeneration={handleStopGeneration}
+            onRetryModel={handleRetryModel}
+            onOpenGitHub={() => setGithubPanelOpen(true)}
+          />
         )}
       </div>
 
-      <AiSettingsModal
-        open={settingsModalOpen}
-        onClose={() => setSettingsModalOpen(false)}
-        settings={aiSettings}
-        onSaveSettings={handleSaveSettings}
-      />
+      {githubPanelOpen && <GitHubPanel
+        connected={githubConnected}
+        user={githubUser}
+        onConnected={handleConnected}
+        onDisconnected={handleDisconnected}
+        onClose={() => setGithubPanelOpen(false)}
+        onUseInChat={(context) => setGithubContext(context)}
+      />}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, Menu, protocol, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, Menu, protocol, shell, ipcMain, safeStorage } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -158,7 +158,7 @@ function installApplicationMenu() {
             type: 'info',
             title: 'About Cairn',
             message: 'Cairn',
-            detail: 'Offline Edge Document & Media Studio\nDeveloper: N Tech\nVersion 1.0.0',
+            detail: 'Offline AI Chat & Coding\nGitHub integration\nDeveloper: N Tech\nVersion 1.0.0',
           }),
         },
       ],
@@ -170,7 +170,7 @@ function installApplicationMenu() {
 
 async function createWindow() {
   mainWindow = new BrowserWindow({
-    title: 'Cairn — Offline Edge Document & Media Studio',
+    title: 'Cairn — Offline AI Chat & Coding',
     width: 1440,
     height: 920,
     minWidth: 960,
@@ -605,6 +605,182 @@ app.on('before-quit', () => {
   if (llamaServer && !llamaServer.killed) llamaServer.kill();
   llamaServer = null;
   llamaReady = false;
+});
+
+
+// GitHub integration: the Fine-grained PAT is encrypted with Windows DPAPI via safeStorage.
+const GITHUB_TOKEN_FILE = path.join(app.getPath('userData'), 'github-token.enc');
+
+async function readGitHubToken() {
+  if (!safeStorage.isEncryptionAvailable()) return null;
+  try {
+    const encrypted = await fs.readFile(GITHUB_TOKEN_FILE);
+    return safeStorage.decryptString(encrypted);
+  } catch {
+    return null;
+  }
+}
+
+function githubPath(pathValue) {
+  return String(pathValue || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+}
+
+async function githubApiRequest(token, endpoint, options = {}) {
+  const response = await fetch('https://api.github.com' + endpoint, {
+    ...options,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + token,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Cairn-Desktop',
+      ...(options.headers || {}),
+    },
+    signal: options.signal || AbortSignal.timeout(30000),
+  });
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { message: text.slice(0, 1000) }; }
+  if (!response.ok) {
+    const detail = data && typeof data.message === 'string' ? data.message : 'GitHub API request failed.';
+    const permissionHint = response.status === 403 || response.status === 404
+      ? ' Check that the Fine-grained token includes Metadata read and Contents read/write for this repository.'
+      : '';
+    throw new Error('GitHub HTTP ' + response.status + ': ' + detail + permissionHint);
+  }
+  return data;
+}
+
+async function assertGithubToken() {
+  const token = await readGitHubToken();
+  if (!token) throw new Error('GitHub is not connected. Add a Fine-grained Personal Access Token first.');
+  return token;
+}
+
+ipcMain.handle('cairn-github:status', async (event) => {
+  assertTrustedLlmSender(event);
+  const token = await readGitHubToken();
+  if (!token) return { connected: false };
+  try {
+    const user = await githubApiRequest(token, '/user');
+    return {
+      connected: true,
+      user: {
+        login: user.login,
+        name: user.name || undefined,
+        avatarUrl: user.avatar_url || undefined,
+      },
+    };
+  } catch {
+    return { connected: false };
+  }
+});
+
+ipcMain.handle('cairn-github:connect', async (event, tokenValue) => {
+  assertTrustedLlmSender(event);
+  const token = typeof tokenValue === 'string' ? tokenValue.trim() : '';
+  if (!token || token.length > 500) throw new Error('Enter a valid GitHub Fine-grained Personal Access Token.');
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Windows secure storage is unavailable. Cairn will not save your token as plain text.');
+  }
+  const user = await githubApiRequest(token, '/user');
+  const encrypted = safeStorage.encryptString(token);
+  await fs.writeFile(GITHUB_TOKEN_FILE, encrypted, { mode: 0o600 });
+  return {
+    connected: true,
+    user: { login: user.login, name: user.name || undefined, avatarUrl: user.avatar_url || undefined },
+  };
+});
+
+ipcMain.handle('cairn-github:disconnect', async (event) => {
+  assertTrustedLlmSender(event);
+  await fs.rm(GITHUB_TOKEN_FILE, { force: true });
+  return { connected: false };
+});
+
+ipcMain.handle('cairn-github:repos', async (event) => {
+  assertTrustedLlmSender(event);
+  const token = await assertGithubToken();
+  const repos = await githubApiRequest(token, '/user/repos?per_page=100&sort=updated&direction=desc&affiliation=owner,collaborator,organization_member');
+  return (Array.isArray(repos) ? repos : []).map((repo) => ({
+    id: repo.id,
+    fullName: repo.full_name,
+    name: repo.name,
+    owner: repo.owner.login,
+    private: Boolean(repo.private),
+    defaultBranch: repo.default_branch || 'main',
+    description: repo.description || undefined,
+    htmlUrl: repo.html_url,
+  }));
+});
+
+ipcMain.handle('cairn-github:files', async (event, input) => {
+  assertTrustedLlmSender(event);
+  const token = await assertGithubToken();
+  const owner = String(input?.owner || '');
+  const repo = String(input?.repo || '');
+  const branch = String(input?.branch || 'main');
+  const relativePath = githubPath(input?.path || '');
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) throw new Error('Invalid repository selection.');
+  const endpoint = '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) +
+    '/contents' + (relativePath ? '/' + relativePath : '') + '?ref=' + encodeURIComponent(branch);
+  const result = await githubApiRequest(token, endpoint);
+  if (!Array.isArray(result)) throw new Error('Selected path is a file, not a folder.');
+  return result.filter((item) => item.type === 'file' || item.type === 'dir').map((item) => ({
+    name: item.name,
+    path: item.path,
+    type: item.type,
+    sha: item.sha,
+    size: item.size || 0,
+  }));
+});
+
+ipcMain.handle('cairn-github:read-file', async (event, input) => {
+  assertTrustedLlmSender(event);
+  const token = await assertGithubToken();
+  const owner = String(input?.owner || '');
+  const repo = String(input?.repo || '');
+  const filePath = githubPath(input?.path || '');
+  const branch = String(input?.branch || 'main');
+  if (!filePath || filePath.split('/').some((part) => part === '..')) throw new Error('Invalid file path.');
+  const result = await githubApiRequest(
+    token,
+    '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) +
+      '/contents/' + filePath + '?ref=' + encodeURIComponent(branch)
+  );
+  if (result.type !== 'file' || result.encoding !== 'base64' || typeof result.content !== 'string') {
+    throw new Error('GitHub did not return a text file. Binary files cannot be edited in Cairn.');
+  }
+  const content = Buffer.from(result.content.replace(/\s/g, ''), 'base64').toString('utf8');
+  if (content.length > 900000) throw new Error('This file is too large for the Cairn editor (maximum 900 KB).');
+  return { path: result.path, sha: result.sha, content, size: result.size || Buffer.byteLength(content), htmlUrl: result.html_url };
+});
+
+ipcMain.handle('cairn-github:save-file', async (event, input) => {
+  assertTrustedLlmSender(event);
+  const token = await assertGithubToken();
+  const owner = String(input?.owner || '');
+  const repo = String(input?.repo || '');
+  const filePath = githubPath(input?.path || '');
+  const branch = String(input?.branch || 'main');
+  const message = String(input?.message || '').trim();
+  const content = typeof input?.content === 'string' ? input.content : '';
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) throw new Error('Invalid repository selection.');
+  if (!filePath || filePath.split('/').some((part) => part === '..')) throw new Error('Enter a valid file path.');
+  if (!message || message.length > 500) throw new Error('Enter a commit message (maximum 500 characters).');
+  if (Buffer.byteLength(content, 'utf8') > 900000) throw new Error('This file is too large for the editor (maximum 900 KB).');
+  const body = {
+    message,
+    content: Buffer.from(content, 'utf8').toString('base64'),
+    branch,
+    ...(typeof input?.sha === 'string' && input.sha ? { sha: input.sha } : {}),
+  };
+  const result = await githubApiRequest(
+    token,
+    '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) +
+      '/contents/' + filePath,
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+  );
+  return { sha: result.content?.sha || result.commit?.sha, htmlUrl: result.content?.html_url || '', message: 'Committed to GitHub: ' + message };
 });
 
 const hasSingleInstance = app.requestSingleInstanceLock();
