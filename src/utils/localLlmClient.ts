@@ -1,4 +1,4 @@
-import { AiEngineId, QWEN_MODEL_ID, NeuralModelStatus } from '../types/workspace';
+import { AiEngineId, GEMMA_MODEL_ID, NeuralModelStatus } from '../types/workspace';
 import { getLocalModelRuntimeError, LocalRuntimeBackend } from './localLlmErrors';
 
 export interface LocalLlmStateEvent {
@@ -30,13 +30,13 @@ export interface LocalLlmApi {
   onEvent(listener: (event: any) => void): () => void;
 }
 
-const RUNTIME_LABEL = 'Qwen2.5 Coder 1.5B Instruct · Q4_K_M CPU';
+const RUNTIME_LABEL = 'Gemma 3 4B Instruct · Q4_K_M CPU';
 
 export class LocalLlmBridge {
   private readonly api: LocalLlmApi | undefined;
   private readonly unsubscribe?: () => void;
   private onState: (event: LocalLlmStateEvent) => void;
-  private currentModelId: AiEngineId = QWEN_MODEL_ID;
+  private currentModelId: AiEngineId = GEMMA_MODEL_ID;
   private readyModelId: AiEngineId | null = null;
   private activeGen: ActiveGeneration | null = null;
 
@@ -76,7 +76,7 @@ export class LocalLlmBridge {
         backend: 'cpu',
         runtimeLabel: RUNTIME_LABEL,
         progress: Number.isFinite(event.progress) ? event.progress : 0,
-        message: typeof event.message === 'string' ? event.message : 'Preparing Qwen2.5 Coder 1.5B on the CPU...',
+        message: typeof event.message === 'string' ? event.message : 'Preparing Gemma 3 4B on the CPU...',
       });
     } else if (event.type === 'ready') {
       this.readyModelId = this.currentModelId;
@@ -89,7 +89,7 @@ export class LocalLlmBridge {
         message: 'Ready offline · ' + (event.runtimeLabel || RUNTIME_LABEL) + ' · local model file saved.',
       });
     } else if (event.type === 'error') {
-      this.reportError(event.error || 'The Qwen2.5 Coder 1.5B CPU runtime could not start.');
+      this.reportError(event.error || 'The Gemma 3 4B CPU runtime could not start.');
     } else if (event.type === 'token' && typeof event.text === 'string') {
       const generation = this.activeGen;
       if (generation && generation.requestId === event.requestId) {
@@ -99,17 +99,17 @@ export class LocalLlmBridge {
     }
   }
 
-  loadModel(_modelId: AiEngineId = QWEN_MODEL_ID) {
+  loadModel(_modelId: AiEngineId = GEMMA_MODEL_ID) {
     this.failActiveGeneration('The model was restarted while a response was generating.');
-    this.currentModelId = QWEN_MODEL_ID;
+    this.currentModelId = GEMMA_MODEL_ID;
     this.readyModelId = null;
     this.onState({
       status: 'loading',
-      modelId: QWEN_MODEL_ID,
+      modelId: GEMMA_MODEL_ID,
       backend: 'cpu',
       runtimeLabel: RUNTIME_LABEL,
       progress: 1,
-      message: 'Preparing Qwen2.5 Coder 1.5B Instruct Q4_K_M on the native CPU engine...',
+      message: 'Preparing Gemma 3 4B Instruct Q4_K_M on the native CPU engine...',
     });
     if (!this.api) {
       this.reportError('The secure Cairn desktop AI bridge is unavailable. Run the Windows desktop installer, not the browser-only preview.');
@@ -124,10 +124,10 @@ export class LocalLlmBridge {
     options?: { maxNewTokens?: number; temperature?: number }
   ): Promise<string> {
     if (this.readyModelId !== this.currentModelId) {
-      return Promise.reject(new Error('The Qwen2.5 Coder 1.5B native CPU runtime is still loading. Wait for Ready offline before sending a prompt.'));
+      return Promise.reject(new Error('The Gemma 3 4B native CPU runtime is still loading. Wait for Ready offline before sending a prompt.'));
     }
     if (!this.api) return Promise.reject(new Error('The secure Cairn desktop AI bridge is unavailable.'));
-    if (this.activeGen) return Promise.reject(new Error('A Qwen2.5 Coder 1.5B response is already running.'));
+    if (this.activeGen) return Promise.reject(new Error('A Gemma 3 4B response is already running.'));
 
     const requestId = 'req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
     return new Promise((resolve, reject) => {
@@ -136,7 +136,7 @@ export class LocalLlmBridge {
       void this.api!.generate({
         requestId,
         messages,
-        maxNewTokens: Math.min(Math.max(1, options?.maxNewTokens ?? 192), 256),
+        maxNewTokens: Math.min(Math.max(1, options?.maxNewTokens ?? 256), 384),
         temperature: Math.max(0, Math.min(2, options?.temperature ?? 0.25)),
       }).then((finalText) => {
         if (this.activeGen?.requestId !== requestId) return;

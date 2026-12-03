@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const os = require('node:os');
-const { normalizeQwenMessages } = require('./qwen-message-format.cjs');
+const { normalizeGemmaMessages } = require('./gemma-message-format.cjs');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -251,13 +251,13 @@ async function createWindow() {
 }
 
 
-// One fixed local model: Qwen2.5 Coder 1.5B Instruct Q4_K_M, served by bundled llama.cpp CPU.
-const QWEN_MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf?download=true';
-const QWEN_MODEL_FILE = 'qwen2.5-coder-1.5b-instruct-q4_k_m.gguf';
-const QWEN_MIN_BYTES = 1050000000;
-const QWEN_EXPECTED_BYTES = 1120000000;
-const QWEN_CONTEXT_SIZE = 4096;
-const QWEN_RUNTIME_LABEL = 'Qwen2.5 Coder 1.5B Instruct · Q4_K_M CPU';
+// One fixed local model: Gemma 3 4B Instruct Q4_K_M, served by bundled llama.cpp CPU.
+const GEMMA_MODEL_URL = 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true';
+const GEMMA_MODEL_FILE = 'gemma-3-4b-it-Q4_K_M.gguf';
+const GEMMA_MIN_BYTES = 2400000000;
+const GEMMA_EXPECTED_BYTES = 2490000000;
+const GEMMA_CONTEXT_SIZE = 2048;
+const GEMMA_RUNTIME_LABEL = 'Gemma 3 4B Instruct · Q4_K_M CPU';
 
 let llamaServer = null;
 let llamaPort = null;
@@ -282,15 +282,15 @@ function assertTrustedLlmSender(event) {
   }
 }
 
-async function getQwenModelPath() {
+async function getGemmaModelPath() {
   const modelDirectory = path.join(app.getPath('userData'), 'models');
   await fs.mkdir(modelDirectory, { recursive: true });
-  return path.join(modelDirectory, QWEN_MODEL_FILE);
+  return path.join(modelDirectory, GEMMA_MODEL_FILE);
 }
 
-async function getExpectedQwenSize() {
+async function getExpectedGemmaSize() {
   try {
-    const response = await fetch(QWEN_MODEL_URL, {
+    const response = await fetch(GEMMA_MODEL_URL, {
       method: 'HEAD',
       redirect: 'follow',
       signal: AbortSignal.timeout(20000),
@@ -300,20 +300,20 @@ async function getExpectedQwenSize() {
   } catch {
     // Use the published approximate size if HEAD is blocked.
   }
-  return QWEN_EXPECTED_BYTES;
+  return GEMMA_EXPECTED_BYTES;
 }
 
-async function downloadQwenModel(sender, modelPath) {
+async function downloadGemmaModel(sender, modelPath) {
   try {
     const existing = await fs.stat(modelPath);
-    if (existing.isFile() && existing.size >= QWEN_MIN_BYTES) return modelPath;
+    if (existing.isFile() && existing.size >= GEMMA_MIN_BYTES) return modelPath;
     await fs.rm(modelPath, { force: true });
   } catch {
     // First launch; no completed model yet.
   }
 
   const partialPath = modelPath + '.part';
-  const expectedSize = await getExpectedQwenSize();
+  const expectedSize = await getExpectedGemmaSize();
   let offset = 0;
   try { offset = (await fs.stat(partialPath)).size; } catch { /* start at zero */ }
   if (offset > expectedSize) {
@@ -326,30 +326,30 @@ async function downloadQwenModel(sender, modelPath) {
     backend: 'cpu',
     progress: 2,
     message: offset > 0
-      ? 'Resuming Qwen2.5 Coder 1.5B Q4_K_M download from saved partial data...'
-      : 'Downloading Qwen2.5 Coder 1.5B Q4_K_M for offline use (about 1.12 GB)...',
+      ? 'Resuming Gemma 3 4B Q4_K_M download from saved partial data...'
+      : 'Downloading Gemma 3 4B Q4_K_M for offline use (about 2.49 GB)...',
   });
 
-  let response = await fetch(QWEN_MODEL_URL, {
+  let response = await fetch(GEMMA_MODEL_URL, {
     headers: offset > 0 ? { Range: 'bytes=' + offset + '-' } : {},
     redirect: 'follow',
     signal: AbortSignal.timeout(30 * 60 * 1000),
   });
   if (response.status === 416) {
     const partial = await fs.stat(partialPath).catch(() => null);
-    if (partial && partial.size >= QWEN_MIN_BYTES) {
+    if (partial && partial.size >= GEMMA_MIN_BYTES) {
       await fs.rename(partialPath, modelPath);
       return modelPath;
     }
     await fs.rm(partialPath, { force: true });
     offset = 0;
-    response = await fetch(QWEN_MODEL_URL, { redirect: 'follow', signal: AbortSignal.timeout(30 * 60 * 1000) });
+    response = await fetch(GEMMA_MODEL_URL, { redirect: 'follow', signal: AbortSignal.timeout(30 * 60 * 1000) });
   }
   if (response.status !== 200 && response.status !== 206) {
     if (response.status === 401 || response.status === 403) {
-      throw new Error('Hugging Face denied the model download. Open the Qwen 3 model page, accept Google Qwen terms with your account if requested, then retry the download.');
+      throw new Error('Hugging Face denied the model download. Open the Gemma 3 model page, accept Google Gemma terms with your account if requested, then retry the download.');
     }
-    throw new Error('Hugging Face returned HTTP ' + response.status + ' while downloading Qwen2.5 Coder 1.5B.');
+    throw new Error('Hugging Face returned HTTP ' + response.status + ' while downloading Gemma 3 4B.');
   }
 
   if (response.status === 200 && offset > 0) {
@@ -357,14 +357,14 @@ async function downloadQwenModel(sender, modelPath) {
   } else if (response.status === 206) {
     const rangeStart = Number(response.headers.get('content-range')?.match(/^bytes (\d+)-/)?.[1]);
     if (Number.isFinite(rangeStart) && rangeStart !== offset) {
-      throw new Error('The resumed Qwen download returned an unexpected byte range. Retry to restart the download safely.');
+      throw new Error('The resumed Gemma download returned an unexpected byte range. Retry to restart the download safely.');
     }
   }
 
   const contentRangeTotal = Number(response.headers.get('content-range')?.match(/\/(\d+)$/)?.[1]) || 0;
   const contentLength = Number(response.headers.get('content-length')) || 0;
   const totalSize = contentRangeTotal || (contentLength ? offset + contentLength : expectedSize);
-  if (!response.body) throw new Error('Hugging Face returned an empty Qwen model download.');
+  if (!response.body) throw new Error('Hugging Face returned an empty Gemma model download.');
 
   const handle = await fs.open(partialPath, offset > 0 ? 'a' : 'w');
   let received = 0;
@@ -383,7 +383,7 @@ async function downloadQwenModel(sender, modelPath) {
           type: 'progress',
           backend: 'cpu',
           progress: percent,
-          message: 'Downloading Qwen2.5 Coder 1.5B · ' + (downloaded / 1073741824).toFixed(2) + ' / ' + (totalSize / 1073741824).toFixed(2) + ' GB',
+          message: 'Downloading Gemma 3 4B · ' + (downloaded / 1073741824).toFixed(2) + ' / ' + (totalSize / 1073741824).toFixed(2) + ' GB',
         });
       }
     }
@@ -393,12 +393,12 @@ async function downloadQwenModel(sender, modelPath) {
   }
 
   const completed = await fs.stat(partialPath);
-  if (completed.size < QWEN_MIN_BYTES || (totalSize > 0 && completed.size < totalSize)) {
-    throw new Error('The Qwen download is incomplete. Saved partial data will be resumed when you retry.');
+  if (completed.size < GEMMA_MIN_BYTES || (totalSize > 0 && completed.size < totalSize)) {
+    throw new Error('The Gemma download is incomplete. Saved partial data will be resumed when you retry.');
   }
   await fs.rm(modelPath, { force: true });
   await fs.rename(partialPath, modelPath);
-  sendLlmEvent(sender, { type: 'progress', backend: 'cpu', progress: 84, message: 'Qwen2.5 Coder 1.5B saved locally. Starting native CPU inference...' });
+  sendLlmEvent(sender, { type: 'progress', backend: 'cpu', progress: 84, message: 'Gemma 3 4B saved locally. Starting native CPU inference...' });
   return modelPath;
 }
 
@@ -435,7 +435,7 @@ async function waitForLlamaReady(sender, child, baseUrl, apiKey, logState) {
   while (Date.now() < deadline) {
     if (logState.error) throw new Error('Could not start llama.cpp CPU server: ' + logState.error);
     if (child.exitCode !== null) {
-      throw new Error('llama.cpp CPU server exited before Qwen became ready. ' + logState.text.slice(-4000));
+      throw new Error('llama.cpp CPU server exited before Gemma became ready. ' + logState.text.slice(-4000));
     }
     try {
       const response = await fetch(baseUrl + '/health', {
@@ -448,19 +448,19 @@ async function waitForLlamaReady(sender, child, baseUrl, apiKey, logState) {
     }
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
-  throw new Error('Qwen2.5 Coder 1.5B did not finish loading in the startup window. ' + logState.text.slice(-4000));
+  throw new Error('Gemma 3 4B did not finish loading in the startup window. ' + logState.text.slice(-4000));
 }
 
-async function startQwenCpuServer(sender) {
+async function startGemmaCpuServer(sender) {
   if (llamaReady) {
-    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: QWEN_RUNTIME_LABEL });
+    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: GEMMA_RUNTIME_LABEL });
     return;
   }
   if (llamaStartupPromise) return llamaStartupPromise;
 
   llamaStartupPromise = (async () => {
-    const modelPath = await getQwenModelPath();
-    await downloadQwenModel(sender, modelPath);
+    const modelPath = await getGemmaModelPath();
+    await downloadGemmaModel(sender, modelPath);
 
     const runtime = getLlamaServerPath();
     if (!(await fs.stat(runtime.executable).catch(() => null))) {
@@ -475,7 +475,7 @@ async function startQwenCpuServer(sender) {
       '-m', modelPath,
       '--host', '127.0.0.1',
       '--port', String(llamaPort),
-      '-c', String(QWEN_CONTEXT_SIZE),
+      '-c', String(GEMMA_CONTEXT_SIZE),
       '-t', String(threads),
       '-tb', String(threads),
       '-b', '128',
@@ -487,7 +487,7 @@ async function startQwenCpuServer(sender) {
       '--api-key', llamaApiKey,
     ];
 
-    sendLlmEvent(sender, { type: 'status', backend: 'cpu', progress: 87, message: 'Loading Qwen2.5 Coder 1.5B into CPU memory...' });
+    sendLlmEvent(sender, { type: 'status', backend: 'cpu', progress: 87, message: 'Loading Gemma 3 4B into CPU memory...' });
     llamaServer = spawn(runtime.executable, args, {
       cwd: runtime.directory,
       windowsHide: true,
@@ -505,7 +505,7 @@ async function startQwenCpuServer(sender) {
 
     await waitForLlamaReady(sender, llamaServer, baseUrl, llamaApiKey, logState);
     llamaReady = true;
-    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: QWEN_RUNTIME_LABEL });
+    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: GEMMA_RUNTIME_LABEL });
   })().catch((error) => {
     llamaReady = false;
     if (llamaServer && !llamaServer.killed) llamaServer.kill();
@@ -524,15 +524,15 @@ async function startQwenCpuServer(sender) {
 
 ipcMain.handle('cairn-llm:load', async (event) => {
   assertTrustedLlmSender(event);
-  await startQwenCpuServer(event.sender);
+  await startGemmaCpuServer(event.sender);
 });
 
 ipcMain.handle('cairn-llm:generate', async (event, payload) => {
   assertTrustedLlmSender(event);
   if (!llamaReady || !llamaPort || !llamaApiKey) {
-    throw new Error('Qwen2.5 Coder 1.5B is not ready. Wait until the model shows Ready offline.');
+    throw new Error('Gemma 3 4B is not ready. Wait until the model shows Ready offline.');
   }
-  if (activeGenerationAbort) throw new Error('A Qwen2.5 Coder 1.5B response is already running.');
+  if (activeGenerationAbort) throw new Error('A Gemma 3 4B response is already running.');
 
   const controller = new AbortController();
   activeGenerationAbort = controller;
@@ -545,8 +545,8 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
         Authorization: 'Bearer ' + llamaApiKey,
       },
       body: JSON.stringify({
-        model: 'qwen2.5-coder-1.5b-instruct',
-        messages: normalizeQwenMessages(payload?.messages),
+        model: 'gemma-3-4b',
+        messages: normalizeGemmaMessages(payload?.messages),
         stream: true,
         max_tokens: Math.max(1, Math.min(384, Number(payload?.maxNewTokens) || 256)),
         temperature: Math.max(0, Math.min(2, Number(payload?.temperature) || 0.25)),
@@ -557,9 +557,9 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      throw new Error('Qwen 3 CPU server returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 1000) : ''));
+      throw new Error('Gemma 3 CPU server returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 1000) : ''));
     }
-    if (!response.body) throw new Error('Qwen 3 CPU server returned an empty response stream.');
+    if (!response.body) throw new Error('Gemma 3 CPU server returned an empty response stream.');
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -590,7 +590,7 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
     }
     buffer += decoder.decode();
     if (buffer.trim()) consumeBlock(buffer);
-    if (!finalText.trim()) throw new Error('Qwen 3 loaded, but returned no text. Retry the prompt.');
+    if (!finalText.trim()) throw new Error('Gemma 3 loaded, but returned no text. Retry the prompt.');
     return finalText.trim();
   } finally {
     activeGenerationAbort = null;
@@ -610,32 +610,27 @@ app.on('before-quit', () => {
 
 
 // Native Windows desktop control. Input is visible and approved in batches.
-function getDesktopControlScriptPath() {
+function getDesktopControlExecutablePath() {
   return app.isPackaged
-    ? path.join(process.resourcesPath, 'desktop-control.ps1')
-    : path.join(__dirname, 'desktop-control.ps1');
+    ? path.join(process.resourcesPath, 'desktop-control.exe')
+    : path.resolve(__dirname, '..', 'build', 'desktop-control.exe');
 }
 
 async function runDesktopControl(request, timeoutMs = 20000) {
   if (process.platform !== 'win32') {
     throw new Error('Native desktop control is currently available on Windows only.');
   }
-  const scriptPath = getDesktopControlScriptPath();
-  if (!(await fs.stat(scriptPath).catch(() => null))) {
-    throw new Error('The Windows desktop control runtime is missing. Rebuild Cairn with desktop-control.ps1 packaged as an extra resource.');
+  const helperPath = getDesktopControlExecutablePath();
+  if (!(await fs.stat(helperPath).catch(() => null))) {
+    throw new Error('The compiled Windows desktop helper is missing. Reinstall Cairn with desktop-control.exe packaged as an extra resource.');
   }
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const encodedRequest = Buffer.from(JSON.stringify(request), 'utf8').toString('base64');
 
   return await new Promise((resolve, reject) => {
-    const child = spawn(powershell, [
-      '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', scriptPath, '-RequestBase64', encodedRequest,
-    ], {
+    const child = spawn(helperPath, [encodedRequest], {
       windowsHide: true,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' },
     });
     let stdout = '';
     let stderr = '';
@@ -668,7 +663,7 @@ async function runDesktopControl(request, timeoutMs = 20000) {
       }
       try {
         const output = stdout.trim();
-        const outputLines = output.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean);
+        const outputLines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
         const jsonText = outputLines[outputLines.length - 1] || output;
         const parsed = JSON.parse(jsonText);
         if (!parsed.ok) throw new Error(parsed.error || 'Windows desktop control failed.');
@@ -839,18 +834,32 @@ function resolveWorkspacePath(relativePath = '') {
 
 async function assertInsideWorkspace(target, allowMissing = false) {
   const root = await fs.realpath(selectedWorkspaceRoot);
-  let actual;
-  try {
-    actual = await fs.realpath(target);
-  } catch (error) {
-    if (!allowMissing || error?.code !== 'ENOENT') throw error;
-    const parent = await fs.realpath(path.dirname(target));
-    actual = path.join(parent, path.basename(target));
-  }
-  if (actual !== root && !actual.startsWith(root + path.sep)) {
+  const relative = path.relative(root, target);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
     throw new Error('Blocked access outside the selected workspace.');
   }
-  return actual;
+
+  let cursor = root;
+  const segments = relative ? relative.split(path.sep).filter(Boolean) : [];
+  for (let index = 0; index < segments.length; index += 1) {
+    cursor = path.join(cursor, segments[index]);
+    let stat;
+    try {
+      stat = await fs.lstat(cursor);
+    } catch (error) {
+      if (allowMissing && error?.code === 'ENOENT') continue;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) throw new Error('Symbolic links are not allowed inside the workspace.');
+    if (index < segments.length - 1 && !stat.isDirectory()) {
+      throw new Error('A workspace path component is not a folder.');
+    }
+    const actual = await fs.realpath(cursor);
+    if (actual !== root && !actual.startsWith(root + path.sep)) {
+      throw new Error('Blocked access outside the selected workspace.');
+    }
+  }
+  return target;
 }
 
 ipcMain.handle('cairn-computer:status', async (event) => {
@@ -875,6 +884,7 @@ ipcMain.handle('cairn-computer:choose-workspace', async (event) => {
 
 ipcMain.handle('cairn-computer:list-files', async (event, relativePath = '') => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   const target = resolveWorkspacePath(relativePath);
   await assertInsideWorkspace(target);
   const entries = await fs.readdir(target, { withFileTypes: true });
@@ -895,8 +905,123 @@ ipcMain.handle('cairn-computer:list-files', async (event, relativePath = '') => 
   return result.sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1);
 });
 
+ipcMain.handle('cairn-computer:create-directory', async (event, relativePath) => {
+  assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
+  const value = typeof relativePath === 'string' ? relativePath.replace(/\\/g, '/') : '';
+  if (!value || value.startsWith('/') || value.split('/').some((part) => !part || part === '.' || part === '..')) {
+    throw new Error('Enter a safe relative folder path, for example src/components.');
+  }
+  const target = resolveWorkspacePath(value);
+  await assertInsideWorkspace(target, true);
+  const existing = await fs.lstat(target).catch((error) => {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existing) throw new Error('A file or folder with this name already exists.');
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Approve folder creation',
+    message: 'Create this folder inside the selected workspace?',
+    detail: value + '\n\nCairn will create the folder in: ' + selectedWorkspaceRoot,
+    buttons: ['Create folder', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (answer.response !== 0) return { created: false, cancelled: true };
+  await assertInsideWorkspace(path.dirname(target), true);
+  await fs.mkdir(target, { recursive: true });
+  await assertInsideWorkspace(target);
+  return { created: true, path: value };
+});
+
+function isSensitiveWorkspaceFile(name) {
+  const lower = String(name || '').toLowerCase();
+  return lower === '.env' || lower.startsWith('.env.') ||
+    /\.(pem|key|p12|pfx|keystore|jks|der|crt|cer)$/i.test(lower) ||
+    lower === 'credentials.json' || lower === 'secrets.json' ||
+    lower.endsWith('.secret');
+}
+
+ipcMain.handle('cairn-computer:read-project-context', async (event) => {
+  assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
+  if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
+
+  const ignoredDirectories = new Set([
+    '.git', 'node_modules', 'dist', 'build', '.next', 'coverage',
+    '.venv', 'venv', '__pycache__', 'vendor', 'release', 'out'
+  ]);
+  const treeEntries = [];
+  const textFiles = [];
+  const maxTreeEntries = 500;
+  const maxFiles = 24;
+  const maxFileBytes = 30000;
+  const maxTotalBytes = 150000;
+  let totalBytes = 0;
+  let truncated = false;
+
+  async function walk(directory, relativeDirectory, depth) {
+    if (depth > 5 || treeEntries.length >= maxTreeEntries || textFiles.length >= maxFiles) {
+      truncated = true;
+      return;
+    }
+    const items = await fs.readdir(directory, { withFileTypes: true });
+    items.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of items) {
+      if (treeEntries.length >= maxTreeEntries || textFiles.length >= maxFiles) {
+        truncated = true;
+        return;
+      }
+      if (ignoredDirectories.has(item.name)) continue;
+      const absolute = path.join(directory, item.name);
+      const relative = path.posix.join(relativeDirectory, item.name);
+      const stat = await fs.lstat(absolute).catch(() => null);
+      if (!stat || stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
+        treeEntries.push(relative + '/');
+        if (depth < 5) await walk(absolute, relative, depth + 1);
+        else truncated = true;
+        continue;
+      }
+      if (!stat.isFile()) continue;
+      treeEntries.push(relative);
+      if (isSensitiveWorkspaceFile(item.name) || stat.size > maxFileBytes) {
+        if (stat.size > maxFileBytes) truncated = true;
+        continue;
+      }
+      if (totalBytes >= maxTotalBytes) { truncated = true; continue; }
+      const content = await fs.readFile(absolute, 'utf8');
+      if (content.includes('\0')) continue;
+      const bytes = Buffer.byteLength(content, 'utf8');
+      if (totalBytes + bytes > maxTotalBytes) { truncated = true; continue; }
+      textFiles.push({ path: relative, content });
+      totalBytes += bytes;
+    }
+  }
+
+  await walk(selectedWorkspaceRoot, '', 0);
+  const sections = [
+    'PROJECT FOLDER: ' + selectedWorkspaceRoot,
+    'DIRECTORY TREE (generated files and dependency folders are excluded):',
+    treeEntries.length ? treeEntries.join('\n') : '(No visible files or folders)',
+    'TEXT FILES (maximum 24 files and 150 KB total; secret-like files are excluded):',
+    ...textFiles.map((file) => '--- ' + file.path + ' ---\n' + file.content)
+  ];
+  if (truncated) sections.push('[Context was truncated to keep the local model responsive.]');
+  return {
+    root: selectedWorkspaceRoot,
+    fileCount: textFiles.length,
+    truncated,
+    content: sections.join('\n\n')
+  };
+});
+
+
 ipcMain.handle('cairn-computer:read-file', async (event, relativePath) => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   const target = resolveWorkspacePath(relativePath);
   await assertInsideWorkspace(target);
   const stat = await fs.stat(target);
@@ -909,12 +1034,14 @@ ipcMain.handle('cairn-computer:read-file', async (event, relativePath) => {
 
 ipcMain.handle('cairn-computer:write-file', async (event, input) => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   const relativePath = String(input?.path || '');
   const content = typeof input?.content === 'string' ? input.content : '';
   if (!relativePath || Buffer.byteLength(content, 'utf8') > 1000000) {
     throw new Error('Provide a file path and text content up to 1 MB.');
   }
   const target = resolveWorkspacePath(relativePath);
+  await assertInsideWorkspace(target, true);
   const parent = path.dirname(target);
   const existing = await fs.lstat(target).catch(() => null);
   if (existing?.isSymbolicLink() || (existing && !existing.isFile())) {
@@ -932,8 +1059,14 @@ ipcMain.handle('cairn-computer:write-file', async (event, input) => {
     noLink: true,
   });
   if (answer.response !== 0) return { saved: false, cancelled: true };
+  await assertInsideWorkspace(parent, true);
   await fs.mkdir(parent, { recursive: true });
   await assertInsideWorkspace(parent);
+  await assertInsideWorkspace(target, true);
+  const finalTarget = await fs.lstat(target).catch(() => null);
+  if (finalTarget?.isSymbolicLink() || (finalTarget && !finalTarget.isFile())) {
+    throw new Error('The destination changed while waiting for approval. Refresh and try again.');
+  }
   await fs.writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
   return { saved: true, path: relativePath, size: Buffer.byteLength(content, 'utf8') };
 });
@@ -973,6 +1106,7 @@ function parseWorkspaceCommand(commandText) {
 
 ipcMain.handle('cairn-computer:run-command', async (event, commandText) => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
   const parsed = parseWorkspaceCommand(commandText);
   const answer = await dialog.showMessageBox(mainWindow, {
@@ -1041,6 +1175,7 @@ ipcMain.handle('cairn-computer:run-command', async (event, commandText) => {
 
 ipcMain.handle('cairn-computer:open-workspace', async (event) => {
   assertTrustedLlmSender(event);
+  await restoreWorkspaceRoot();
   if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
   const error = await shell.openPath(selectedWorkspaceRoot);
   if (error) throw new Error(error);
@@ -1134,8 +1269,6 @@ ipcMain.handle('cairn-github:connect', async (event, tokenValue) => {
     throw new Error('Windows secure storage is unavailable. Cairn will not save your token as plain text.');
   }
   const user = await githubApiRequest(token, '/user');
-  // /user alone does not prove that the token can list its repositories.
-  // Validate Metadata access before marking the UI connected or persisting the token.
   await githubApiRequest(token, '/user/repos?per_page=1&sort=updated&direction=desc&affiliation=owner,collaborator,organization_member');
   const encrypted = safeStorage.encryptString(token);
   await fs.writeFile(GITHUB_TOKEN_FILE, encrypted, { mode: 0o600 });

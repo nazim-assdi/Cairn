@@ -3,7 +3,7 @@ import { Code2, Github, MessageSquarePlus, Moon, Search, Sun, Trash2 } from 'luc
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { GitHubPanel } from './components/GitHubPanel';
 import { ComputerPanel } from './components/ComputerPanel';
-import { ChatMessage, ChatSession, QWEN_MODEL_ID, NeuralModelStatus } from './types/workspace';
+import { ChatMessage, ChatSession, GEMMA_MODEL_ID, NeuralModelStatus } from './types/workspace';
 import { LocalLlmBridge } from './utils/localLlmClient';
 import { parseDesktopAgentPlan } from './utils/desktopAgent';
 import { createChatMessage, deleteChatSession, loadChatSessions, saveChatSession } from './utils/chatHistory';
@@ -28,7 +28,7 @@ const DESKTOP_AGENT_PROMPT = [
   'Keep each batch small. When the task is complete, set done=true and report only what actually happened. If the accessibility information is insufficient, ask the user to make the target visible or choose it.',
 ].join('\n');
 const BASE_SYSTEM_PROMPT = [
-  'You are Cairn, a capable offline chat and coding assistant powered by Qwen2.5 Coder 1.5B Instruct.',
+  'You are Cairn, a capable offline chat and coding assistant powered by Gemma 3 4B Instruct.',
   'Understand and respond in the same language as the user. Support Bengali, English, and other languages you know.',
   'Your only tasks are conversation, software engineering, programming, debugging, explaining code, reviewing code, and helping work with GitHub repositories.',
   'When asked to change a selected local or GitHub file, provide a complete replacement for that file in one fenced code block using the correct language. Avoid partial snippets when the user needs an apply-ready file.',
@@ -57,8 +57,8 @@ export default function App() {
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
-  const [neuralStatusMessage, setNeuralStatusMessage] = useState('Starting Qwen2.5 Coder 1.5B…');
-  const [runtimeLabel, setRuntimeLabel] = useState('Qwen2.5 Coder 1.5B Instruct · Q4_K_M CPU');
+  const [neuralStatusMessage, setNeuralStatusMessage] = useState('Starting Gemma 3 4B…');
+  const [runtimeLabel, setRuntimeLabel] = useState('Gemma 3 4B Instruct · Q4_K_M CPU');
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light');
   const [search, setSearch] = useState('');
@@ -134,12 +134,12 @@ export default function App() {
         loading = false;
         ready = true;
         setError('');
-        setNeuralStatusMessage((event.runtimeLabel || 'Qwen2.5 Coder 1.5B') + ' ready · offline CPU');
+        setNeuralStatusMessage((event.runtimeLabel || 'Gemma 3 4B') + ' ready · offline CPU');
       }
       if (event.status === 'error') {
         loading = false;
         ready = false;
-        setError(event.message || 'Qwen2.5 Coder 1.5B could not start.');
+        setError(event.message || 'Gemma 3 4B could not start.');
       }
     });
     bridgeRef.current = bridge;
@@ -148,8 +148,8 @@ export default function App() {
       loading = true;
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Loading Qwen2.5 Coder 1.5B Instruct Q4_K_M on CPU…');
-      bridge.loadModel(QWEN_MODEL_ID);
+      setNeuralStatusMessage('Loading Gemma 3 4B Instruct Q4_K_M on CPU…');
+      bridge.loadModel(GEMMA_MODEL_ID);
     };
     loadModel();
     const retryOnline = () => { if (!ready && !loading) loadModel(); };
@@ -215,7 +215,7 @@ export default function App() {
         ? computerContext.content.slice(0, 22000) + '\n\n[Computer file context truncated at 22,000 characters.]'
         : computerContext.content;
       systemParts.push(
-        'CURRENT LOCAL COMPUTER WORKSPACE FILE (read from the folder explicitly selected by the user; never claim to have edited it unless the user approves and saves a change):',
+        'CURRENT LOCAL COMPUTER WORKSPACE CONTEXT (a selected file or a bounded snapshot of the selected folder; never claim to have edited it unless the user approves and saves a change):',
         'File: ' + computerContext.path,
         'File content:',
         clipped
@@ -258,7 +258,7 @@ export default function App() {
       await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, assistantMessage] });
       setStreamingText(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Qwen could not generate a response.';
+      const message = err instanceof Error ? err.message : 'Gemma could not generate a response.';
       setError(message);
       const latest = sessionsRef.current.find((item) => item.id === currentSession.id) ?? currentSession;
       await persistSession({ ...latest, updatedAt: Date.now(), messages: [...latest.messages, createChatMessage('assistant', 'Generation error: ' + message)] });
@@ -426,7 +426,7 @@ export default function App() {
 
   const handleRetryModel = () => {
     setError('');
-    bridgeRef.current?.loadModel(QWEN_MODEL_ID);
+    bridgeRef.current?.loadModel(GEMMA_MODEL_ID);
   };
 
   const handleStopGeneration = () => bridgeRef.current?.interrupt();
@@ -469,7 +469,7 @@ export default function App() {
         <div className="border-t border-slate-200 p-3 dark:border-slate-800">
           <div className="mb-2 flex items-center gap-2 px-1 max-sm:justify-center">
             <span className={'h-2 w-2 rounded-full ' + (neuralStatus === 'ready' ? 'bg-emerald-500' : neuralStatus === 'error' ? 'bg-red-500' : 'bg-amber-500')}/>
-            <span className="truncate text-[10px] text-slate-500 max-sm:hidden">{neuralStatus === 'ready' ? 'Qwen ready · offline' : neuralStatus === 'loading' ? 'Loading Qwen…' : neuralStatus === 'error' ? 'Model error' : 'Starting…'}</span>
+            <span className="truncate text-[10px] text-slate-500 max-sm:hidden">{neuralStatus === 'ready' ? 'Gemma ready · offline' : neuralStatus === 'loading' ? 'Loading Gemma…' : neuralStatus === 'error' ? 'Model error' : 'Starting…'}</span>
           </div>
           <button type="button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme" className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">{theme === 'dark' ? <Sun className="h-4 w-4"/> : <Moon className="h-4 w-4"/>}<span className="max-sm:hidden">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
         </div>

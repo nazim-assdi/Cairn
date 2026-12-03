@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LocalLlmApi, LocalLlmBridge } from './localLlmClient';
-import { QWEN_MODEL_ID } from '../types/workspace';
+import { GEMMA_MODEL_ID } from '../types/workspace';
 
 class MockLlmApi implements LocalLlmApi {
   events = new Set<(event: any) => void>();
@@ -23,15 +23,15 @@ class MockLlmApi implements LocalLlmApi {
   emit(event: any) { for (const listener of this.events) listener(event); }
 }
 
-test('loads only Qwen2.5 Coder 1.5B Instruct through native CPU', () => {
+test('loads only Gemma 3 4B Instruct through native CPU', () => {
   const api = new MockLlmApi();
   const states: any[] = [];
   const bridge = new LocalLlmBridge((event) => states.push(event), api);
   bridge.loadModel();
   assert.equal(api.loads, 1);
-  api.emit({ type: 'ready', runtimeLabel: 'Qwen2.5 Coder 1.5B Instruct · Q4_K_M CPU' });
+  api.emit({ type: 'ready', runtimeLabel: 'Gemma 3 4B Instruct · Q4_K_M CPU' });
   assert.equal(states.at(-1).status, 'ready');
-  assert.equal(states.at(-1).modelId, QWEN_MODEL_ID);
+  assert.equal(states.at(-1).modelId, GEMMA_MODEL_ID);
   assert.equal(states.at(-1).backend, 'cpu');
   bridge.dispose();
 });
@@ -58,7 +58,7 @@ test('limits generation length for responsive CPU use', async () => {
   bridge.loadModel();
   api.emit({ type: 'ready' });
   const pending = bridge.generate([{ role: 'user', content: 'Test' }], () => undefined, { maxNewTokens: 2048 });
-  assert.equal(api.lastRequest.maxNewTokens, 256);
+  assert.equal(api.lastRequest.maxNewTokens, 384);
   api.finish?.('Done');
   await pending;
   bridge.dispose();
@@ -72,11 +72,11 @@ test('forwards stop requests to the native server bridge', () => {
   bridge.dispose();
 });
 
-test('rejects generation until Qwen has finished loading', async () => {
+test('rejects generation until Gemma has finished loading', async () => {
   const bridge = new LocalLlmBridge(() => undefined, new MockLlmApi());
   await assert.rejects(
     bridge.generate([{ role: 'user', content: 'Test' }], () => undefined),
-    /Qwen2.5 Coder 1.5B native CPU runtime is still loading/
+    /Gemma 3 4B native CPU runtime is still loading/
   );
   bridge.dispose();
 });

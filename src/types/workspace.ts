@@ -13,6 +13,6 @@ export interface ChatSession {
   messages: ChatMessage[];
 }
 
-export const QWEN_MODEL_ID = 'Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF:Q4_K_M' as const;
-export type AiEngineId = typeof QWEN_MODEL_ID;
+export const GEMMA_MODEL_ID = 'ggml-org/gemma-3-4b-it-GGUF:Q4_K_M' as const;
+export type AiEngineId = typeof GEMMA_MODEL_ID;
 export type NeuralModelStatus = 'idle' | 'loading' | 'ready' | 'error';

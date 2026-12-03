@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('cairnComputer', {
   getStatus: () => ipcRenderer.invoke('cairn-computer:status'),
   chooseWorkspace: () => ipcRenderer.invoke('cairn-computer:choose-workspace'),
   listFiles: (path) => ipcRenderer.invoke('cairn-computer:list-files', path),
+  createDirectory: (path) => ipcRenderer.invoke('cairn-computer:create-directory', path),
+  readProjectContext: () => ipcRenderer.invoke('cairn-computer:read-project-context'),
   readFile: (path) => ipcRenderer.invoke('cairn-computer:read-file', path),
   writeFile: (input) => ipcRenderer.invoke('cairn-computer:write-file', input),
   runCommand: (command) => ipcRenderer.invoke('cairn-computer:run-command', command),

@@ -52,16 +52,19 @@ jobs:
           node --check electron/main.cjs
           node --check electron/preload.cjs
 
-      - name: Validate Windows desktop control script
-        shell: powershell
+      - name: Compile the Windows desktop helper
+        shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/desktop-control.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | Format-List | Out-String | Write-Error
-            exit 1
+          $compiler = Join-Path $env:WINDIR "Microsoft.NET\Framework64\\v4.0.30319\\csc.exe"
+          $uia = Join-Path $env:WINDIR "Microsoft.NET\Framework64\\v4.0.30319\\WPF"
+          if (-not (Test-Path $compiler)) { throw "The .NET Framework C# compiler was not found." }
+          foreach ($assembly in @("UIAutomationClient.dll", "UIAutomationTypes.dll")) {
+            if (-not (Test-Path (Join-Path $uia $assembly))) { throw "Missing Windows UI Automation assembly: $assembly" }
           }
+          New-Item -ItemType Directory -Path "build" -Force | Out-Null
+          & $compiler /nologo /target:exe /platform:x64 /optimize+ /out:build/desktop-control.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:WindowsBase.dll /reference:"$uia\UIAutomationClient.dll" /reference:"$uia\UIAutomationTypes.dll" electron/desktop-control.cs
+          if ($LASTEXITCODE -ne 0) { throw "Could not compile the Windows desktop helper." }
+          if (-not (Test-Path "build/desktop-control.exe")) { throw "desktop-control.exe was not created." }
 
       - name: Type-check
         run: npm run lint
