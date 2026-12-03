@@ -52,6 +52,17 @@ jobs:
           node --check electron/main.cjs
           node --check electron/preload.cjs
 
+      - name: Validate Windows desktop control script
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "electron/desktop-control.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List | Out-String | Write-Error
+            exit 1
+          }
+
       - name: Type-check
         run: npm run lint
 
