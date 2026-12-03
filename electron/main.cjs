@@ -609,6 +609,221 @@ app.on('before-quit', () => {
 });
 
 
+// Computer workspace: the user explicitly chooses one folder; every write and command needs approval.
+let selectedWorkspaceRoot = null;
+
+function resolveWorkspacePath(relativePath = '') {
+  if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
+  const value = typeof relativePath === 'string' ? relativePath : '';
+  if (value.includes('\0') || path.isAbsolute(value) || /^[A-Za-z]:/.test(value)) {
+    throw new Error('Use a relative path inside the selected workspace.');
+  }
+  const target = path.resolve(selectedWorkspaceRoot, value || '.');
+  if (target !== selectedWorkspaceRoot && !target.startsWith(selectedWorkspaceRoot + path.sep)) {
+    throw new Error('This path is outside the selected workspace.');
+  }
+  return target;
+}
+
+async function assertInsideWorkspace(target, allowMissing = false) {
+  const root = await fs.realpath(selectedWorkspaceRoot);
+  let actual;
+  try {
+    actual = await fs.realpath(target);
+  } catch (error) {
+    if (!allowMissing || error?.code !== 'ENOENT') throw error;
+    const parent = await fs.realpath(path.dirname(target));
+    actual = path.join(parent, path.basename(target));
+  }
+  if (actual !== root && !actual.startsWith(root + path.sep)) {
+    throw new Error('Blocked access outside the selected workspace.');
+  }
+  return actual;
+}
+
+ipcMain.handle('cairn-computer:status', async (event) => {
+  assertTrustedLlmSender(event);
+  return { selected: Boolean(selectedWorkspaceRoot), path: selectedWorkspaceRoot };
+});
+
+ipcMain.handle('cairn-computer:choose-workspace', async (event) => {
+  assertTrustedLlmSender(event);
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose Cairn workspace folder',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths[0]) {
+    return { selected: Boolean(selectedWorkspaceRoot), path: selectedWorkspaceRoot };
+  }
+  selectedWorkspaceRoot = await fs.realpath(result.filePaths[0]);
+  return { selected: true, path: selectedWorkspaceRoot };
+});
+
+ipcMain.handle('cairn-computer:list-files', async (event, relativePath = '') => {
+  assertTrustedLlmSender(event);
+  const target = resolveWorkspacePath(relativePath);
+  await assertInsideWorkspace(target);
+  const entries = await fs.readdir(target, { withFileTypes: true });
+  const result = [];
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.next' || entry.name === 'dist' || entry.name === 'build') continue;
+    const childPath = path.join(target, entry.name);
+    const stat = await fs.lstat(childPath).catch(() => null);
+    if (!stat || stat.isSymbolicLink()) continue;
+    if (!stat.isDirectory() && !stat.isFile()) continue;
+    result.push({
+      name: entry.name,
+      path: path.relative(selectedWorkspaceRoot, childPath).split(path.sep).join('/'),
+      type: stat.isDirectory() ? 'dir' : 'file',
+      size: stat.isFile() ? stat.size : 0,
+    });
+  }
+  return result.sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1);
+});
+
+ipcMain.handle('cairn-computer:read-file', async (event, relativePath) => {
+  assertTrustedLlmSender(event);
+  const target = resolveWorkspacePath(relativePath);
+  await assertInsideWorkspace(target);
+  const stat = await fs.stat(target);
+  if (!stat.isFile()) throw new Error('Choose a file, not a folder.');
+  if (stat.size > 1000000) throw new Error('This file is larger than the 1 MB editor limit.');
+  const content = await fs.readFile(target, 'utf8');
+  if (content.includes('\0')) throw new Error('Binary files cannot be opened in the text editor.');
+  return { path: path.relative(selectedWorkspaceRoot, target).split(path.sep).join('/'), content, size: stat.size };
+});
+
+ipcMain.handle('cairn-computer:write-file', async (event, input) => {
+  assertTrustedLlmSender(event);
+  const relativePath = String(input?.path || '');
+  const content = typeof input?.content === 'string' ? input.content : '';
+  if (!relativePath || Buffer.byteLength(content, 'utf8') > 1000000) {
+    throw new Error('Provide a file path and text content up to 1 MB.');
+  }
+  const target = resolveWorkspacePath(relativePath);
+  const parent = path.dirname(target);
+  await fs.mkdir(parent, { recursive: true });
+  await assertInsideWorkspace(parent);
+  const existing = await fs.lstat(target).catch(() => null);
+  if (existing?.isSymbolicLink() || (existing && !existing.isFile())) {
+    throw new Error('Only regular text files can be replaced.');
+  }
+  if (existing && existing.size > 1000000) throw new Error('The existing file is larger than the 1 MB editor limit.');
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Approve file change',
+    message: (existing ? 'Replace' : 'Create') + ' this workspace file?',
+    detail: relativePath + '\n\nCairn will write the editor content to the selected workspace. This cannot be undone automatically.',
+    buttons: ['Save file', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (answer.response !== 0) return { saved: false, cancelled: true };
+  await assertInsideWorkspace(parent);
+  await fs.writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
+  return { saved: true, path: relativePath, size: Buffer.byteLength(content, 'utf8') };
+});
+
+function parseWorkspaceCommand(commandText) {
+  const raw = String(commandText || '').trim();
+  if (!raw || raw.length > 2000) throw new Error('Enter one command up to 2,000 characters.');
+  if (/[;|&<>\n\r\0]/.test(raw) || raw.includes('$(') || raw.includes(String.fromCharCode(96))) {
+    throw new Error('Pipes, chained commands, redirects, and shell expressions are disabled. Run one command at a time.');
+  }
+  const args = [];
+  let token = '';
+  let quote = '';
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw[index];
+    if (quote) {
+      if (char === quote) quote = '';
+      else token += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (/\s/.test(char)) {
+      if (token) { args.push(token); token = ''; }
+    } else {
+      token += char;
+    }
+  }
+  if (quote) throw new Error('Close the quote in the command.');
+  if (token) args.push(token);
+  if (!args.length) throw new Error('Enter a command.');
+  const executable = path.basename(args[0]).toLowerCase().replace(/\.exe$/i, '');
+  const allowed = new Set(['git', 'npm', 'node', 'npx', 'python', 'python3', 'py', 'pip']);
+  if (!allowed.has(executable)) {
+    throw new Error('For safety, Cairn currently allows only git, npm, node, npx, Python, and pip commands.');
+  }
+  return { executable: args[0], args: args.slice(1), display: raw };
+}
+
+ipcMain.handle('cairn-computer:run-command', async (event, commandText) => {
+  assertTrustedLlmSender(event);
+  if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
+  const parsed = parseWorkspaceCommand(commandText);
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Approve terminal command',
+    message: 'Run this command inside the selected workspace?',
+    detail: parsed.display + '\n\nWorking directory:\n' + selectedWorkspaceRoot + '\n\nThe command may read or modify workspace files and use the network.',
+    buttons: ['Run command', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (answer.response !== 0) return { cancelled: true, code: null, output: 'Command cancelled.' };
+
+  return await new Promise((resolve, reject) => {
+    const child = spawn(parsed.executable, parsed.args, {
+      cwd: selectedWorkspaceRoot,
+      windowsHide: true,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0' },
+    });
+    let output = '';
+    let timedOut = false;
+    let settled = false;
+    const append = (chunk) => {
+      if (output.length < 60000) output += String(chunk).slice(0, 60000 - output.length);
+    };
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, 120000);
+    child.once('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      reject(new Error('Could not launch command: ' + error.message));
+    });
+    child.once('close', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve({
+        cancelled: false,
+        code: Number.isInteger(code) ? code : -1,
+        signal: signal || undefined,
+        timedOut,
+        output: output || (timedOut ? 'Command stopped after the 2-minute time limit.' : '(No output)'),
+      });
+    });
+  });
+});
+
+ipcMain.handle('cairn-computer:open-workspace', async (event) => {
+  assertTrustedLlmSender(event);
+  if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
+  const error = await shell.openPath(selectedWorkspaceRoot);
+  if (error) throw new Error(error);
+  return { opened: true };
+});
+
+
 // GitHub integration: the Fine-grained PAT is encrypted with Windows DPAPI via safeStorage.
 const GITHUB_TOKEN_FILE = path.join(app.getPath('userData'), 'github-token.enc');
 
