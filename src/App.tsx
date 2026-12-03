@@ -326,6 +326,7 @@ export default function App() {
       {githubPanelOpen && <GitHubPanel
         connected={githubConnected}
         user={githubUser}
+        latestAssistantContent={latestAssistantContent}
         onConnected={handleConnected}
         onDisconnected={handleDisconnected}
         onClose={() => setGithubPanelOpen(false)}
