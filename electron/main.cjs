@@ -728,7 +728,7 @@ ipcMain.handle('cairn-computer:write-file', async (event, input) => {
 function parseWorkspaceCommand(commandText) {
   const raw = String(commandText || '').trim();
   if (!raw || raw.length > 2000) throw new Error('Enter one command up to 2,000 characters.');
-  if (/[;|&<>\n\r\0]/.test(raw) || raw.includes('$(') || raw.includes(String.fromCharCode(96))) {
+  if (/[;|&<>\n\r\0%!^$()]/.test(raw) || raw.includes(String.fromCharCode(96))) {
     throw new Error('Pipes, chained commands, redirects, and shell expressions are disabled. Run one command at a time.');
   }
   const args = [];
@@ -775,13 +775,24 @@ ipcMain.handle('cairn-computer:run-command', async (event, commandText) => {
   if (answer.response !== 0) return { cancelled: true, code: null, output: 'Command cancelled.' };
 
   return await new Promise((resolve, reject) => {
-    const child = spawn(parsed.executable, parsed.args, {
-      cwd: selectedWorkspaceRoot,
-      windowsHide: true,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0' },
-    });
+    const windowsCommand = [parsed.executable, ...parsed.args]
+      .map((part) => '"' + part.replace(/"/g, '""') + '"')
+      .join(' ');
+    const child = process.platform === 'win32'
+      ? spawn('cmd.exe', ['/d', '/s', '/c', windowsCommand], {
+          cwd: selectedWorkspaceRoot,
+          windowsHide: true,
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0' },
+        })
+      : spawn(parsed.executable, parsed.args, {
+          cwd: selectedWorkspaceRoot,
+          windowsHide: true,
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, CI: '1', GIT_TERMINAL_PROMPT: '0' },
+        });
     let output = '';
     let timedOut = false;
     let settled = false;
