@@ -159,13 +159,22 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     if (!window.cairnDesktop) { setError('Windows desktop control is unavailable. Reinstall the latest Cairn installer.'); return; }
     setDesktopBusy(true); setError('');
     try {
-      const [info, screenshot] = await Promise.all([
+      const [infoResult, screenshotResult] = await Promise.allSettled([
         window.cairnDesktop.inspect(),
         window.cairnDesktop.screenshot(),
       ]);
-      setDesktopInfo(info);
-      setDesktopImage(screenshot.imageBase64);
-      setNotice('Desktop inspected. Cairn can use the accessible controls and window titles shown here.');
+      if (infoResult.status === 'fulfilled') setDesktopInfo(infoResult.value);
+      if (screenshotResult.status === 'fulfilled') setDesktopImage(screenshotResult.value.imageBase64);
+      if (infoResult.status === 'rejected' && screenshotResult.status === 'rejected') {
+        throw infoResult.reason;
+      }
+      if (infoResult.status === 'rejected') {
+        setError(infoResult.reason instanceof Error ? infoResult.reason.message : 'Could not inspect desktop controls.');
+      } else if (screenshotResult.status === 'rejected') {
+        setNotice('Windows controls inspected, but screenshot capture was unavailable.');
+      } else {
+        setNotice('Desktop inspected. Cairn can use the accessible controls and window titles shown here.');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not inspect the Windows desktop.');
     } finally { setDesktopBusy(false); }
