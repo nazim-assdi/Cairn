@@ -12,11 +12,12 @@ interface ComputerPanelProps {
   onUseInChat: (context: { path: string; content: string }) => void;
   onClose: () => void;
   onRunDesktopTask: (task: string) => void;
+  onStopDesktopTask: () => void;
   agentBusy: boolean;
 }
 
 export const ComputerPanel: React.FC<ComputerPanelProps> = ({
-  latestAssistantContent, onUseInChat, onClose, onRunDesktopTask, agentBusy,
+  latestAssistantContent, onUseInChat, onClose, onRunDesktopTask, onStopDesktopTask, agentBusy,
 }) => {
   const [workspacePath, setWorkspacePath] = useState('');
   const [folder, setFolder] = useState('');
@@ -198,16 +199,21 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     setDesktopTask('');
   };
 
+  const closePanel = () => {
+    if (agentBusy) onStopDesktopTask();
+    onClose();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="dialog" aria-modal="true" aria-label="Computer workspace">
-      <button type="button" aria-label="Close computer panel" className="absolute inset-0 cursor-default" onClick={onClose}/>
+      <button type="button" aria-label="Close computer panel" className="absolute inset-0 cursor-default" onClick={closePanel}/>
       <section className="relative flex h-full w-full max-w-4xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
         <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-950 text-white dark:bg-white dark:text-slate-950"><FolderCog className="h-5 w-5"/></div>
             <div><h2 className="text-sm font-semibold text-slate-900 dark:text-white">Computer workspace</h2><p className="text-xs text-slate-500">Browse files · review AI code · run approved commands</p></div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4"/></button>
+          <button type="button" onClick={closePanel} aria-label="Close" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4"/></button>
         </header>
 
         {error && <div role="alert" className="mx-5 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
@@ -224,6 +230,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
           <form onSubmit={(event) => { event.preventDefault(); submitDesktopTask(); }} className="mt-3 flex gap-2">
             <textarea value={desktopTask} onChange={(event) => setDesktopTask(event.target.value)} rows={2} disabled={agentBusy} placeholder="Tell Cairn what to do on your PC… e.g. Open Notepad and write a short note" className="min-h-12 min-w-0 flex-1 resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-5 text-slate-900 outline-none focus:border-slate-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"/>
             <button type="submit" disabled={!desktopTask.trim() || agentBusy} className="inline-flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-950">{agentBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Send className="h-4 w-4"/>}{agentBusy ? 'Working' : 'Run task'}</button>
+            {agentBusy && <button type="button" onClick={onStopDesktopTask} className="shrink-0 rounded-lg border border-red-300 px-3 py-2 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40">Stop</button>}
           </form>
           <p className="mt-1.5 text-[10px] leading-4 text-slate-500">Cairn reads Windows accessibility labels, plans actions, and asks your approval before every action batch. It will not type into password fields.</p>
         </div>
