@@ -1,0 +1,219 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpRight, Check, ChevronRight, Code2, File, Folder, FolderOpen,
+  LoaderCircle, Play, RefreshCw, Save, Terminal, X, FolderCog,
+} from 'lucide-react';
+import { extractSuggestedCode } from '../utils/agentCode';
+
+type WorkspaceEntry = { name: string; path: string; type: 'file' | 'dir'; size: number };
+
+interface ComputerPanelProps {
+  latestAssistantContent: string;
+  onUseInChat: (context: { path: string; content: string }) => void;
+  onClose: () => void;
+}
+
+export const ComputerPanel: React.FC<ComputerPanelProps> = ({
+  latestAssistantContent, onUseInChat, onClose,
+}) => {
+  const [workspacePath, setWorkspacePath] = useState('');
+  const [folder, setFolder] = useState('');
+  const [entries, setEntries] = useState<WorkspaceEntry[]>([]);
+  const [selectedPath, setSelectedPath] = useState('');
+  const [fileContent, setFileContent] = useState('');
+  const [command, setCommand] = useState('git status --short');
+  const [terminalOutput, setTerminalOutput] = useState('');
+  const [terminalCode, setTerminalCode] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const breadcrumbs = useMemo(() => folder.split('/').filter(Boolean), [folder]);
+  const suggestedCode = useMemo(() => extractSuggestedCode(latestAssistantContent), [latestAssistantContent]);
+
+  const loadDirectory = async (relativePath = '') => {
+    if (!window.cairnComputer) throw new Error('Computer bridge is unavailable. Reinstall Cairn.');
+    const list = await window.cairnComputer.listFiles(relativePath);
+    setEntries(list);
+    setFolder(relativePath);
+    setSelectedPath('');
+    setFileContent('');
+  };
+
+  useEffect(() => {
+    let live = true;
+    window.cairnComputer?.getStatus().then(async (status) => {
+      if (!live) return;
+      setWorkspacePath(status.path || '');
+      if (status.selected) {
+        const list = await window.cairnComputer?.listFiles('');
+        if (live) setEntries(list || []);
+      }
+    }).catch((err) => { if (live) setError(err instanceof Error ? err.message : 'Could not load workspace.'); });
+    return () => { live = false; };
+  }, []);
+
+  const chooseWorkspace = async () => {
+    if (!window.cairnComputer) return;
+    setBusy(true); setBusyLabel('Choose workspace folder…'); setError(''); setNotice('');
+    try {
+      const result = await window.cairnComputer.chooseWorkspace();
+      setWorkspacePath(result.path || '');
+      if (result.selected) await loadDirectory('');
+      setNotice(result.selected ? 'Workspace is ready. File writes and terminal commands require approval.' : '');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not select workspace.');
+    } finally { setBusy(false); setBusyLabel(''); }
+  };
+
+  const openEntry = async (entry: WorkspaceEntry) => {
+    if (!window.cairnComputer) return;
+    setBusy(true); setBusyLabel(entry.type === 'dir' ? 'Opening folder…' : 'Reading file…'); setError('');
+    try {
+      if (entry.type === 'dir') {
+        await loadDirectory(entry.path);
+      } else {
+        const file = await window.cairnComputer.readFile(entry.path);
+        setSelectedPath(file.path);
+        setFileContent(file.content);
+        setNotice('Loaded ' + file.path);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open this item.');
+    } finally { setBusy(false); setBusyLabel(''); }
+  };
+
+  const applyLatestCode = () => {
+    if (!suggestedCode) {
+      setError('The latest Cairn answer has no fenced code block to apply.');
+      return;
+    }
+    setFileContent(suggestedCode);
+    setNotice('AI code copied into the editor. Review it, then select Save to computer.');
+    setError('');
+  };
+
+  const saveFile = async () => {
+    if (!selectedPath || !window.cairnComputer) return;
+    setBusy(true); setBusyLabel('Waiting for file approval…'); setError(''); setNotice('');
+    try {
+      const result = await window.cairnComputer.writeFile({ path: selectedPath, content: fileContent });
+      if (result.saved) setNotice('Saved ' + selectedPath);
+      else setNotice('File save cancelled.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save file.');
+    } finally { setBusy(false); setBusyLabel(''); }
+  };
+
+  const runCommand = async () => {
+    if (!command.trim() || !window.cairnComputer) return;
+    setBusy(true); setBusyLabel('Waiting for command approval…'); setError(''); setNotice('');
+    setTerminalOutput('');
+    try {
+      const result = await window.cairnComputer.runCommand(command);
+      setTerminalOutput(result.output);
+      setTerminalCode(result.code);
+      if (result.cancelled) setNotice('Command cancelled.');
+      else if (result.timedOut) setNotice('Command stopped at the 2-minute limit.');
+      else setNotice('Command finished with exit code ' + result.code + '.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Command failed.');
+    } finally { setBusy(false); setBusyLabel(''); }
+  };
+
+  const openWorkspace = async () => {
+    try { await window.cairnComputer?.openWorkspace(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not open the folder.'); }
+  };
+
+  const useInChat = () => {
+    if (selectedPath) {
+      onUseInChat({ path: selectedPath, content: fileContent });
+      onClose();
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="dialog" aria-modal="true" aria-label="Computer workspace">
+      <button type="button" aria-label="Close computer panel" className="absolute inset-0 cursor-default" onClick={onClose}/>
+      <section className="relative flex h-full w-full max-w-4xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
+        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-950 text-white dark:bg-white dark:text-slate-950"><FolderCog className="h-5 w-5"/></div>
+            <div><h2 className="text-sm font-semibold text-slate-900 dark:text-white">Computer workspace</h2><p className="text-xs text-slate-500">Browse files · review AI code · run approved commands</p></div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-4 w-4"/></button>
+        </header>
+
+        {error && <div role="alert" className="mx-5 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+        {notice && <div className="mx-5 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">{notice}</div>}
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+            <button type="button" onClick={() => void chooseWorkspace()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white dark:bg-white dark:text-slate-950"><FolderOpen className="h-3.5 w-3.5"/>Choose folder</button>
+            <button type="button" onClick={() => void openWorkspace()} disabled={!workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"><ArrowUpRight className="h-3.5 w-3.5"/>Open in Explorer</button>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500" title={workspacePath}>{workspacePath || 'No folder selected'}</span>
+          </div>
+
+          {workspacePath ? (
+            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[230px_minmax(0,1fr)]">
+              <aside className="flex min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r dark:border-slate-800">
+                <div className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500"><span>Workspace files</span><button type="button" onClick={() => void loadDirectory(folder).catch((err) => setError(err.message))} className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"><RefreshCw className="h-3.5 w-3.5"/></button></div>
+                <div className="flex flex-wrap items-center gap-1 px-3 pb-2 text-[11px] text-slate-500">
+                  <button type="button" onClick={() => void loadDirectory('')} className="hover:text-slate-900 dark:hover:text-white">root</button>
+                  {breadcrumbs.map((crumb, index) => <React.Fragment key={index}><ChevronRight className="h-3 w-3"/><button type="button" onClick={() => void loadDirectory(breadcrumbs.slice(0,index+1).join('/'))} className="hover:text-slate-900 dark:hover:text-white">{crumb}</button></React.Fragment>)}
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+                  {entries.map((entry) => <button type="button" key={entry.path} onClick={() => void openEntry(entry)} className={'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-900 ' + (selectedPath === entry.path ? 'bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200' : 'text-slate-700 dark:text-slate-300')}>
+                    {entry.type === 'dir' ? <Folder className="h-3.5 w-3.5 text-amber-500"/> : <File className="h-3.5 w-3.5 text-slate-400"/>}
+                    <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                    {entry.type === 'dir' && <ChevronRight className="h-3 w-3"/>}
+                  </button>)}
+                  {!entries.length && !busy && <p className="px-2 py-3 text-xs text-slate-400">This folder is empty.</p>}
+                </div>
+              </aside>
+
+              <div className="flex min-h-0 flex-col">
+                {selectedPath ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+                      <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-900 dark:text-white">{selectedPath}</p><p className="text-[10px] text-slate-500">Text file · max 1 MB</p></div>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={useInChat} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 dark:border-slate-700 dark:text-slate-200">Use in chat</button>
+                        <button type="button" onClick={applyLatestCode} disabled={!suggestedCode} className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">Apply AI code</button>
+                        <button type="button" onClick={() => void saveFile()} disabled={busy} className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-slate-950"><Save className="h-3 w-3"/>Save</button>
+                      </div>
+                    </div>
+                    <div className="min-h-0 flex-1 p-3">
+                      <textarea value={fileContent} onChange={(event) => setFileContent(event.target.value)} spellCheck={false} className="h-full min-h-[220px] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-5 text-slate-900 outline-none focus:border-blue-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"/>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                    <Code2 className="mb-3 h-9 w-9 text-slate-300"/>
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Choose a file to work on</p>
+                    <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Cairn can read files, prepare code changes, apply an AI code block after your review, and save with your approval.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid flex-1 place-items-center p-6 text-center"><div><FolderOpen className="mx-auto mb-3 h-10 w-10 text-slate-300"/><p className="text-sm font-semibold text-slate-900 dark:text-white">Select a workspace folder</p><p className="mt-1 text-xs text-slate-500">Cairn can only access the folder you choose here.</p></div></div>
+          )}
+        </div>
+
+        <div className="border-t border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200"><Terminal className="h-3.5 w-3.5"/>Workspace terminal</div>
+          <form onSubmit={(event) => { event.preventDefault(); void runCommand(); }} className="flex gap-2">
+            <input value={command} onChange={(event) => setCommand(event.target.value)} placeholder="git status --short" disabled={!workspacePath || busy} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"/>
+            <button type="submit" disabled={!workspacePath || busy || !command.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-950">{busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin"/> : <Play className="h-3.5 w-3.5"/>}Run</button>
+          </form>
+          <p className="mt-1 text-[10px] text-slate-500">Each command needs Windows approval · one command at a time · 2-minute limit · git, npm, node, Python</p>
+          {terminalOutput && <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-slate-950 p-3 text-[11px] leading-5 text-slate-200">{'$ ' + command + '\n' + terminalOutput + '\n' + (terminalCode === null ? '' : 'exit code: ' + terminalCode)}</pre>}
+          {busy && <p className="mt-2 flex items-center gap-2 text-[11px] text-slate-500"><LoaderCircle className="h-3 w-3 animate-spin"/>{busyLabel}</p>}
+        </div>
+      </section>
+    </div>
+  );
+};
