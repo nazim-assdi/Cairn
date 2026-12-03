@@ -21,6 +21,25 @@ declare global {
         text?: string;
       }) => void): () => void;
     };
+    cairnDesktop?: {
+      inspect(): Promise<{
+        ok: boolean;
+        screen: { x: number; y: number; width: number; height: number };
+        cursor: { x: number; y: number };
+        foregroundHandle: string;
+        foregroundWindow?: { handle: string; title: string; className: string; processId: number; x: number; y: number; width: number; height: number } | null;
+        windows: Array<{ handle: string; title: string; className: string; processId: number; x: number; y: number; width: number; height: number }>;
+        focusedControl?: { name: string; automationId: string; controlType: string; isPassword: boolean; x: number; y: number; width: number; height: number } | null;
+        controls: Array<{ name: string; automationId: string; controlType: string; isPassword: boolean; x: number; y: number; width: number; height: number }>;
+        accessibilityError?: string | null;
+      }>;
+      screenshot(): Promise<{ ok: boolean; mimeType: string; imageBase64: string; width: number; height: number }>;
+      performActions(actions: Array<Record<string, unknown>>): Promise<{
+        approved: boolean; cancelled: boolean;
+        results: Array<{ action: string; ok: boolean; message?: string; error?: string }>;
+        state?: Record<string, unknown>;
+      }>;
+    };
     cairnComputer?: {
       getStatus(): Promise<{ selected: boolean; path: string | null }>;
       chooseWorkspace(): Promise<{ selected: boolean; path: string | null }>;
