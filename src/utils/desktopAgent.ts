@@ -80,7 +80,7 @@ export function parseDesktopAgentPlan(raw: string): DesktopAgentPlan {
       }
       case 'focus_window': {
         const handle = String(action.handle || '');
-        if (!/^\\d+$/.test(handle)) throw new Error('Invalid window handle.');
+        if (!/^\d+$/.test(handle)) throw new Error('Invalid window handle.');
         return { type, handle };
       }
       case 'wait': {
