@@ -7,6 +7,7 @@ export type DesktopAction =
   | { type: 'type'; text: string }
   | { type: 'key'; keys: string[] }
   | { type: 'focus_window'; handle: string }
+  | { type: 'launch_app'; app: 'notepad' | 'calculator' | 'paint' | 'explorer' | 'edge' | 'chrome' | 'firefox' }
   | { type: 'wait'; milliseconds: number };
 
 export interface DesktopAgentPlan {
@@ -77,6 +78,12 @@ export function parseDesktopAgentPlan(raw: string): DesktopAgentPlan {
         if (keys.includes('ALT') && keys.includes('F4')) throw new Error('Alt+F4 is blocked.');
         if ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('SHIFT') && keys.includes('ESC')) throw new Error('Task Manager shortcut is blocked.');
         return { type, keys };
+      }
+      case 'launch_app': {
+        const app = String(action.app || '').toLowerCase();
+        const allowedApps = ['notepad', 'calculator', 'paint', 'explorer', 'edge', 'chrome', 'firefox'];
+        if (!allowedApps.includes(app)) throw new Error('This app is not in Cairn’s launch allowlist.');
+        return { type, app: app as 'notepad' | 'calculator' | 'paint' | 'explorer' | 'edge' | 'chrome' | 'firefox' };
       }
       case 'focus_window': {
         const handle = String(action.handle || '');
