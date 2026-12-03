@@ -719,6 +719,13 @@ function validateDesktopActions(input) {
         if ((keys.includes('ALT') && keys.includes('F4')) || ((keys.includes('CTRL') || keys.includes('CONTROL')) && keys.includes('SHIFT') && keys.includes('ESC'))) throw new Error('This system-level keyboard shortcut is blocked.');
         return { action, keys };
       }
+      case 'launch_app': {
+        const appName = String(item.app || '').toLowerCase();
+        if (!['notepad', 'calculator', 'paint', 'explorer', 'edge', 'chrome', 'firefox'].includes(appName)) {
+          throw new Error('This app is not in Cairn’s Windows launch allowlist.');
+        }
+        return { action, app: appName };
+      }
       case 'focus_window': {
         const handle = String(item.handle || '');
         if (!/^\d+$/.test(handle)) throw new Error('Select a window from the inspected desktop window list.');
@@ -740,6 +747,7 @@ function describeDesktopActions(actions) {
     switch (action.action) {
       case 'type': return (index + 1) + '. Type: ' + action.text.slice(0, 180) + (action.text.length > 180 ? '…' : '');
       case 'key': return (index + 1) + '. Keyboard: ' + action.keys.join('+');
+      case 'launch_app': return (index + 1) + '. Launch approved app: ' + action.app;
       case 'focus_window': return (index + 1) + '. Switch to window handle ' + action.handle;
       case 'click':
       case 'double_click':
@@ -781,9 +789,12 @@ ipcMain.handle('cairn-desktop:perform-actions', async (event, input) => {
   const results = [];
   for (const action of actions) {
     try {
-      const result = await runDesktopControl(action.action === 'focus_window'
+      const request = action.action === 'focus_window'
         ? { action: action.action, handle: action.handle }
-        : action);
+        : action.action === 'launch_app'
+          ? { action: action.action, app: action.app }
+          : action;
+      const result = await runDesktopControl(request);
       results.push({ action: action.action, ok: true, message: result.message || 'Completed.' });
     } catch (error) {
       results.push({ action: action.action, ok: false, error: error instanceof Error ? error.message : String(error) });
