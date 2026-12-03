@@ -136,7 +136,7 @@ export class LocalLlmBridge {
       void this.api!.generate({
         requestId,
         messages,
-        maxNewTokens: Math.min(Math.max(1, options?.maxNewTokens ?? 256), 384),
+        maxNewTokens: Math.min(Math.max(1, options?.maxNewTokens ?? 1024), 4096),
         temperature: Math.max(0, Math.min(2, options?.temperature ?? 0.25)),
       }).then((finalText) => {
         if (this.activeGen?.requestId !== requestId) return;
