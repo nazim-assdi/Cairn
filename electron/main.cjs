@@ -749,7 +749,7 @@ function validateDesktopActions(input) {
 function describeDesktopActions(actions) {
   return actions.map((action, index) => {
     switch (action.action) {
-      case 'type': return (index + 1) + '. Type: ' + action.text.slice(0, 180) + (action.text.length > 180 ? '…' : '');
+      case 'type': return (index + 1) + '. Type exactly: ' + action.text;
       case 'key': return (index + 1) + '. Keyboard: ' + action.keys.join('+');
       case 'launch_app': return (index + 1) + '. Launch approved app: ' + action.app;
       case 'focus_window': return (index + 1) + '. Switch to window handle ' + action.handle;
