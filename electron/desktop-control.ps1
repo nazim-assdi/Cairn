@@ -367,7 +367,7 @@ try {
       'firefox' = 'firefox.exe'
     }
     $appName = ([string]$request.app).ToLowerInvariant()
-    if (-not $applications.ContainsKey($appName)) { throw 'This application is not in Cairn's launch allowlist.' }
+    if (-not $applications.ContainsKey($appName)) { throw "This application is not in Cairn's launch allowlist." }
     Start-Process -FilePath $applications[$appName] -ErrorAction Stop | Out-Null
     Start-Sleep -Milliseconds 700
     Write-Result @{ ok = $true; message = 'Launched ' + $appName + '.' }
