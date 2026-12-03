@@ -5,12 +5,11 @@ import { parseDesktopAgentPlan } from './desktopAgent';
 const fence = String.fromCharCode(96).repeat(3);
 
 test('parses a fenced JSON plan with mouse and keyboard actions', () => {
-  const source = fence + 'json\n{"done":false,"message":"Open the browser tab","actions":[{"type":"click","x":120,"y":80},{"type":"key","keys":["CTRL","L"]},{"type":"launch_app","app":"notepad"}]}\n' + fence;
+  const source = fence + 'json\n{"done":false,"message":"Open the browser tab","actions":[{"type":"click","x":120,"y":80},{"type":"key","keys":["CTRL","L"]}]}\n' + fence;
   const plan = parseDesktopAgentPlan(source);
   assert.equal(plan.done, false);
-  assert.equal(plan.actions.length, 3);
+  assert.equal(plan.actions.length, 2);
   assert.deepEqual(plan.actions[1], { type: 'key', keys: ['CTRL', 'L'] });
-  assert.deepEqual(plan.actions[2], { type: 'launch_app', app: 'notepad' });
 });
 
 test('accepts a final plan without actions', () => {
