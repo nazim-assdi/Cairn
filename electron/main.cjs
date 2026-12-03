@@ -716,8 +716,6 @@ ipcMain.handle('cairn-computer:write-file', async (event, input) => {
   }
   const target = resolveWorkspacePath(relativePath);
   const parent = path.dirname(target);
-  await fs.mkdir(parent, { recursive: true });
-  await assertInsideWorkspace(parent);
   const existing = await fs.lstat(target).catch(() => null);
   if (existing?.isSymbolicLink() || (existing && !existing.isFile())) {
     throw new Error('Only regular text files can be replaced.');
@@ -734,6 +732,7 @@ ipcMain.handle('cairn-computer:write-file', async (event, input) => {
     noLink: true,
   });
   if (answer.response !== 0) return { saved: false, cancelled: true };
+  await fs.mkdir(parent, { recursive: true });
   await assertInsideWorkspace(parent);
   await fs.writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
   return { saved: true, path: relativePath, size: Buffer.byteLength(content, 'utf8') };
