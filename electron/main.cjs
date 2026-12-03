@@ -609,6 +609,191 @@ app.on('before-quit', () => {
 });
 
 
+// Native Windows desktop control. Input is visible and approved in batches.
+function getDesktopControlScriptPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'desktop-control.ps1')
+    : path.join(__dirname, 'desktop-control.ps1');
+}
+
+async function runDesktopControl(request, timeoutMs = 20000) {
+  if (process.platform !== 'win32') {
+    throw new Error('Native desktop control is currently available on Windows only.');
+  }
+  const scriptPath = getDesktopControlScriptPath();
+  if (!(await fs.stat(scriptPath).catch(() => null))) {
+    throw new Error('The Windows desktop control runtime is missing. Rebuild Cairn with desktop-control.ps1 packaged as an extra resource.');
+  }
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const encodedRequest = Buffer.from(JSON.stringify(request), 'utf8').toString('base64');
+
+  return await new Promise((resolve, reject) => {
+    const child = spawn(powershell, [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', scriptPath, '-RequestBase64', encodedRequest,
+    ], {
+      windowsHide: true,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' },
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error('Windows desktop action timed out. Try again or use a shorter action.'));
+    }, timeoutMs);
+    child.stdout.on('data', (chunk) => {
+      if (stdout.length < 12_000_000) stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < 30_000) stderr += chunk.toString('utf8');
+    });
+    child.once('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      reject(new Error('Could not start Windows desktop control: ' + error.message));
+    });
+    child.once('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (code !== 0) {
+        reject(new Error((stderr || stdout || 'Windows desktop control failed.').trim().slice(-2500)));
+        return;
+      }
+      try {
+        const output = stdout.trim();
+        const jsonStart = output.lastIndexOf('{"ok"');
+        const jsonText = jsonStart >= 0 ? output.slice(jsonStart) : output;
+        const parsed = JSON.parse(jsonText);
+        if (!parsed.ok) throw new Error(parsed.error || 'Windows desktop control failed.');
+        resolve(parsed);
+      } catch (error) {
+        reject(new Error('Windows desktop control returned an invalid response: ' + (error instanceof Error ? error.message : String(error)) + (stderr ? '\\n' + stderr.slice(-1000) : '')));
+      }
+    });
+  });
+}
+
+function validateDesktopActions(input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 5) {
+    throw new Error('Cairn can propose 1 to 5 desktop actions at a time.');
+  }
+  return input.map((item) => {
+    if (!item || typeof item !== 'object') throw new Error('Invalid desktop action.');
+    const action = String(item.type || '');
+    const integer = (value, name) => {
+      const number = Number(value);
+      if (!Number.isInteger(number) || Math.abs(number) > 20000) throw new Error('Invalid ' + name + ' coordinate or value.');
+      return number;
+    };
+    switch (action) {
+      case 'click':
+      case 'double_click':
+      case 'move':
+        return { action, x: integer(item.x, 'x'), y: integer(item.y, 'y'), button: action === 'click' ? (['left', 'right', 'middle'].includes(item.button) ? item.button : 'left') : undefined };
+      case 'scroll': {
+        const amount = integer(item.amount, 'scroll amount');
+        if (amount === 0 || Math.abs(amount) > 10) throw new Error('Scroll amount must be between -10 and 10.');
+        return { action, x: integer(item.x, 'x'), y: integer(item.y, 'y'), amount };
+      }
+      case 'drag':
+        return { action, x1: integer(item.x1, 'start x'), y1: integer(item.y1, 'start y'), x2: integer(item.x2, 'end x'), y2: integer(item.y2, 'end y') };
+      case 'type': {
+        const text = typeof item.text === 'string' ? item.text : '';
+        if (!text || text.length > 2000) throw new Error('Typing action must contain 1 to 2,000 characters.');
+        return { action, text };
+      }
+      case 'key': {
+        const keys = Array.isArray(item.keys) ? item.keys.map((key) => String(key).toUpperCase()) : [];
+        if (keys.length < 1 || keys.length > 3) throw new Error('Keyboard shortcut must contain 1 to 3 keys.');
+        if (keys.some((key) => !/^(CTRL|CONTROL|SHIFT|ALT|ENTER|RETURN|ESC|ESCAPE|TAB|SPACE|BACKSPACE|DELETE|DEL|HOME|END|PAGEUP|PAGEDOWN|UP|DOWN|LEFT|RIGHT|INSERT|F([1-9]|1[0-2])|[A-Z0-9])$/.test(key))) {
+          throw new Error('Keyboard shortcut contains an unsupported key.');
+        }
+        if (keys.includes('WIN') || (keys.includes('CTRL') && keys.includes('ALT'))) throw new Error('System-level keyboard shortcuts are blocked.');
+        if ((keys.includes('ALT') && keys.includes('F4')) || (keys.includes('CTRL') && keys.includes('SHIFT') && keys.includes('ESC'))) throw new Error('This system-level keyboard shortcut is blocked.');
+        return { action, keys };
+      }
+      case 'focus_window': {
+        const handle = String(item.handle || '');
+        if (!/^\d+$/.test(handle)) throw new Error('Select a window from the inspected desktop window list.');
+        return { action, handle };
+      }
+      case 'wait': {
+        const milliseconds = integer(item.milliseconds, 'wait');
+        if (milliseconds < 100 || milliseconds > 3000) throw new Error('Wait must be between 100 and 3,000 milliseconds.');
+        return { action, milliseconds };
+      }
+      default:
+        throw new Error('Unsupported desktop action: ' + action);
+    }
+  });
+}
+
+function describeDesktopActions(actions) {
+  return actions.map((action, index) => {
+    switch (action.action) {
+      case 'type': return (index + 1) + '. Type: ' + action.text.slice(0, 180) + (action.text.length > 180 ? '…' : '');
+      case 'key': return (index + 1) + '. Keyboard: ' + action.keys.join('+');
+      case 'focus_window': return (index + 1) + '. Switch to window handle ' + action.handle;
+      case 'click':
+      case 'double_click':
+      case 'move': return (index + 1) + '. ' + action.action + ' at (' + action.x + ', ' + action.y + ')';
+      case 'scroll': return (index + 1) + '. Scroll ' + action.amount + ' at (' + action.x + ', ' + action.y + ')';
+      case 'drag': return (index + 1) + '. Drag (' + action.x1 + ', ' + action.y1 + ') → (' + action.x2 + ', ' + action.y2 + ')';
+      case 'wait': return (index + 1) + '. Wait ' + action.milliseconds + ' ms';
+      default: return (index + 1) + '. ' + action.action;
+    }
+  }).join('\n');
+}
+
+ipcMain.handle('cairn-desktop:inspect', async (event) => {
+  assertTrustedLlmSender(event);
+  return await runDesktopControl({ action: 'inspect' });
+});
+
+ipcMain.handle('cairn-desktop:screenshot', async (event) => {
+  assertTrustedLlmSender(event);
+  return await runDesktopControl({ action: 'screenshot' }, 30000);
+});
+
+ipcMain.handle('cairn-desktop:perform-actions', async (event, input) => {
+  assertTrustedLlmSender(event);
+  const actions = validateDesktopActions(input?.actions);
+  const preview = describeDesktopActions(actions);
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Approve desktop actions',
+    message: 'Allow Cairn to control the visible Windows desktop?',
+    detail: preview + '\n\nThese actions will be sent to the currently open Windows applications. Do not approve actions you did not request.',
+    buttons: ['Approve actions', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (answer.response !== 0) return { approved: false, cancelled: true, results: [] };
+
+  const results = [];
+  for (const action of actions) {
+    try {
+      const result = await runDesktopControl(action.action === 'focus_window'
+        ? { action: action.action, handle: action.handle }
+        : action);
+      results.push({ action: action.action, ok: true, message: result.message || 'Completed.' });
+    } catch (error) {
+      results.push({ action: action.action, ok: false, error: error instanceof Error ? error.message : String(error) });
+      break;
+    }
+  }
+  const state = await runDesktopControl({ action: 'inspect' }).catch((error) => ({ ok: false, error: error.message }));
+  return { approved: true, cancelled: false, results, state };
+});
+
 // Computer workspace: the user explicitly chooses one folder; every write and command needs approval.
 let selectedWorkspaceRoot = null;
 const COMPUTER_WORKSPACE_FILE = path.join(app.getPath('userData'), 'computer-workspace.json');
