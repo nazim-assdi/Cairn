@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const os = require('node:os');
-const { normalizeGemmaMessages, estimateGemmaPromptTokens, fitGemmaMessagesToContext } = require('./gemma-message-format.cjs');
+const { estimateGemmaPromptTokens, fitGemmaMessagesToContext } = require('./gemma-message-format.cjs');
 
 protocol.registerSchemesAsPrivileged([
   {
