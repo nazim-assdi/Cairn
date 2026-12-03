@@ -117,7 +117,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               <article className="flex gap-3">
                 <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-950 text-white dark:bg-white dark:text-slate-950"><Code2 className="h-4 w-4"/></div>
                 <div className="min-w-0 max-w-[88%] rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-                  {streamingText ? <MarkdownMessage content={streamingText}/> : <div className="flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="h-3.5 w-3.5 animate-spin"/>Gemma is thinking…</div>}
+                  <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400" role="status" aria-live="polite"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-blue-600"/><span>Thinking…</span></div>
+                  {streamingText ? <MarkdownMessage content={streamingText}/> : <p className="text-xs text-slate-400 dark:text-slate-500">Cairn is preparing your response.</p>}
                 </div>
               </article>
             )}
