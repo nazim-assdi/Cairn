@@ -21,6 +21,15 @@ declare global {
         text?: string;
       }) => void): () => void;
     };
+    cairnComputer?: {
+      getStatus(): Promise<{ selected: boolean; path: string | null }>;
+      chooseWorkspace(): Promise<{ selected: boolean; path: string | null }>;
+      listFiles(path?: string): Promise<Array<{ name: string; path: string; type: 'file' | 'dir'; size: number }>>;
+      readFile(path: string): Promise<{ path: string; content: string; size: number }>;
+      writeFile(input: { path: string; content: string }): Promise<{ saved: boolean; cancelled?: boolean; path?: string; size?: number }>;
+      runCommand(command: string): Promise<{ cancelled: boolean; code: number | null; output: string; timedOut?: boolean; signal?: string }>;
+      openWorkspace(): Promise<{ opened: boolean }>;
+    };
     cairnGitHub?: {
       getStatus(): Promise<{ connected: boolean; user?: { login: string; name?: string; avatarUrl?: string } }>;
       connect(token: string): Promise<{ connected: true; user: { login: string; name?: string; avatarUrl?: string } }>;
