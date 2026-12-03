@@ -28,6 +28,22 @@ jobs:
         with:
           node-version: 24
 
+      - name: Download and stage llama.cpp Windows CPU runtime
+        shell: pwsh
+        run: |
+          $tag = "b12921"
+          $zip = Join-Path $env:RUNNER_TEMP "llama-cpu-x64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "llama-cpu-x64"
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/$tag/llama-$tag-bin-win-cpu-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+          $server = Get-ChildItem -Path $extract -Filter "llama-server.exe" -Recurse | Select-Object -First 1
+          if (-not $server) { throw "llama-server.exe was not found in the CPU runtime archive." }
+          New-Item -ItemType Directory -Path "build/llama" -Force | Out-Null
+          Copy-Item -Path (Join-Path $server.Directory.FullName "*") -Destination "build/llama" -Recurse -Force
+          if (-not (Test-Path "build/llama/llama-server.exe")) { throw "Failed to stage llama-server.exe." }
+          Write-Host "Staged llama.cpp CPU runtime in build/llama."
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
