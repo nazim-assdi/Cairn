@@ -6,7 +6,7 @@
 
 - **Chat and coding only:** natural-language conversations, code generation, debugging, code review, and programming explanations powered by the single local Gemma 3 4B Instruct Q4_K_M model.
 - **GitHub integration:** connect with a Fine-grained Personal Access Token, browse repositories and files, load a file into chat as coding context, edit files, create new files, and commit changes directly to the selected GitHub branch.
-- **Windows Desktop Agent:** inspect the live desktop screenshot, read visible Windows window titles and accessibility labels, switch windows, click, double-click, move, scroll, drag, type Unicode text into verified non-password text controls, and send common keyboard shortcuts. The local model plans up to five actions per batch and Windows asks for approval before each batch.
+- **Windows Desktop Agent:** inspect the live desktop screenshot, read visible Windows window titles and accessibility labels, launch an allowlisted app (Notepad, Calculator, Paint, Explorer, Edge, Chrome, or Firefox), switch windows, click, double-click, move, scroll, drag, type Unicode text into verified non-password text controls, and send common keyboard shortcuts. The local model plans up to five actions per batch and Windows asks for approval before each batch.
 - **Computer workspace:** choose one local folder, browse/read/create/edit text files, apply the latest AI code block, and save after Windows approval. A small terminal can run approved Git, npm, Node.js, npx, Python, and pip commands in that folder.
 - **Local chat history:** conversations are stored locally in IndexedDB.
 - **Offline inference:** Gemma runs on the computer through the bundled llama.cpp CPU runtime. The first launch downloads the approximately 2.49 GB model; later launches use the saved local copy.
@@ -25,7 +25,7 @@ Cairn sends GitHub API requests from the Electron main process. The token is not
 
 ## Windows Desktop Agent
 
-Open **Computer** from the chat header. Use **Inspect screen** to capture the current virtual desktop and list visible windows. Enter a task in **Windows Desktop Agent**, for example, “Switch to Notepad and write a short meeting note.” Cairn uses Windows UI Automation labels and control bounds to plan mouse/keyboard actions; its local Gemma model does not receive the screenshot pixels directly.
+Open **Computer** from the chat header. Use **Inspect screen** to capture the current virtual desktop and list visible windows. Enter a task in **Windows Desktop Agent**, for example, “Open Notepad and write a short meeting note.” Cairn uses Windows UI Automation labels and control bounds to plan mouse/keyboard actions; its local Gemma model does not receive the screenshot pixels directly.
 
 Each action batch opens a Windows approval dialog that lists the proposed clicks, keys, and text. Cancel to stop the batch. Typing is limited to UI Automation controls identified as ordinary Edit, Document, or ComboBox controls; password/protected fields and unknown controls are blocked. Credentials, OTPs, API keys, payments, purchases, account deletion, security/permission changes, and sensitive form submissions are off-limits to the agent.
 
