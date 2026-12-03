@@ -460,9 +460,10 @@ try {
     $keys = @($request.keys | ForEach-Object { [string]$_ })
     if ($keys.Length -lt 1 -or $keys.Length -gt 3) { throw 'Use one to three keys for a shortcut.' }
     $names = @($keys | ForEach-Object { $_.Trim().ToUpperInvariant() })
-    if (($names -contains 'WIN') -or (($names -contains 'CTRL') -and ($names -contains 'ALT')) -or (($names -contains 'ALT') -and ($names -contains 'F4')) -or (($names -contains 'CTRL') -and ($names -contains 'SHIFT') -and ($names -contains 'ESC'))) {
+    if (($names -contains 'WIN') -or ((($names -contains 'CTRL') -or ($names -contains 'CONTROL')) -and ($names -contains 'ALT')) -or (($names -contains 'ALT') -and ($names -contains 'F4')) -or ((($names -contains 'CTRL') -or ($names -contains 'CONTROL')) -and ($names -contains 'SHIFT') -and ($names -contains 'ESC'))) {
       throw 'This system-level shortcut is blocked by Cairn safety rules.'
     }
+    Assert-SafeKeyTarget $names
     $codes = @($names | ForEach-Object { Get-VirtualKey $_ })
     for ($i = 0; $i -lt $codes.Length; $i++) { [CairnDesktopNative]::Key([uint16]$codes[$i], $false) }
     for ($i = $codes.Length - 1; $i -ge 0; $i--) { [CairnDesktopNative]::Key([uint16]$codes[$i], $true) }
