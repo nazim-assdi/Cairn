@@ -65,7 +65,7 @@ test('compacts oversized project context while preserving its beginning and late
   const actual = fitGemmaMessagesToContext([
     { role: 'system', content: 'Coding rules.\n\n' + projectContext },
     { role: 'user', content: 'Use the selected project context.' },
-  ], 1800);
+  ], 900);
   const joined = actual.map((item) => item.content).join('\n');
   assert.match(joined, /Coding rules/);
   assert.match(joined, /PROJECT HEADER/);
