@@ -326,7 +326,8 @@ function Get-VirtualKey([string]$name) {
   throw "Unsupported keyboard key: $name"
 }
 
-switch ([string]$request.action) {
+try {
+  switch ([string]$request.action) {
   'inspect' {
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $windows = [CairnDesktopNative]::Windows()
@@ -435,4 +436,8 @@ switch ([string]$request.action) {
     Write-Result @{ ok = $true; message = "Waited $milliseconds ms." }
   }
   default { throw 'Unsupported desktop action.' }
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 2
 }
