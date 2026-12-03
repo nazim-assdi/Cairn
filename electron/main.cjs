@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const os = require('node:os');
-const { normalizeGemmaMessages } = require('./gemma-message-format.cjs');
+const { normalizeGemmaMessages, estimateGemmaPromptTokens, fitGemmaMessagesToContext } = require('./gemma-message-format.cjs');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -256,7 +256,14 @@ const GEMMA_MODEL_URL = 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/reso
 const GEMMA_MODEL_FILE = 'gemma-3-4b-it-Q4_K_M.gguf';
 const GEMMA_MIN_BYTES = 2400000000;
 const GEMMA_EXPECTED_BYTES = 2490000000;
-const GEMMA_CONTEXT_SIZE = 2048;
+const GEMMA_CONTEXT_SIZE = (() => {
+  const physicalMemoryGb = os.totalmem() / (1024 ** 3);
+  if (physicalMemoryGb >= 24) return 16384;
+  if (physicalMemoryGb >= 16) return 12288;
+  return 8192;
+})();
+const GEMMA_MAX_OUTPUT_TOKENS = 4096;
+const GEMMA_CONTEXT_SAFETY_MARGIN = 256;
 const GEMMA_RUNTIME_LABEL = 'Gemma 3 4B Instruct · Q4_K_M CPU';
 
 let llamaServer = null;
@@ -546,9 +553,30 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
       },
       body: JSON.stringify({
         model: 'gemma-3-4b',
-        messages: normalizeGemmaMessages(payload?.messages),
+        messages: (() => {
+          const requestedMaxTokens = Math.max(1, Math.min(
+            GEMMA_MAX_OUTPUT_TOKENS,
+            Number(payload?.maxNewTokens) || 1024
+          ));
+          const promptBudget = Math.max(
+            512,
+            GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
+          );
+          return fitGemmaMessagesToContext(payload?.messages, promptBudget);
+        })(),
         stream: true,
-        max_tokens: Math.max(1, Math.min(384, Number(payload?.maxNewTokens) || 256)),
+        max_tokens: (() => {
+          const requestedMaxTokens = Math.max(1, Math.min(
+            GEMMA_MAX_OUTPUT_TOKENS,
+            Number(payload?.maxNewTokens) || 1024
+          ));
+          const messages = fitGemmaMessagesToContext(payload?.messages, Math.max(
+            512,
+            GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
+          ));
+          const available = GEMMA_CONTEXT_SIZE - estimateGemmaPromptTokens(messages) - GEMMA_CONTEXT_SAFETY_MARGIN;
+          return Math.max(1, Math.min(requestedMaxTokens, available));
+        })(),
         temperature: Math.max(0, Math.min(2, Number(payload?.temperature) || 0.25)),
         top_p: 0.9,
         repeat_penalty: 1.08,
