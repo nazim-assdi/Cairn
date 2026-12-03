@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const os = require('node:os');
-const { normalizeGemmaMessages } = require('./gemma-message-format.cjs');
+const { normalizeQwenMessages } = require('./qwen-message-format.cjs');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -251,13 +251,13 @@ async function createWindow() {
 }
 
 
-// One fixed local model: Gemma 3 4B Instruct Q4_K_M, served by bundled llama.cpp CPU.
-const GEMMA_MODEL_URL = 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true';
-const GEMMA_MODEL_FILE = 'gemma-3-4b-it-Q4_K_M.gguf';
-const GEMMA_MIN_BYTES = 2400000000;
-const GEMMA_EXPECTED_BYTES = 2490000000;
-const GEMMA_CONTEXT_SIZE = 2048;
-const GEMMA_RUNTIME_LABEL = 'Gemma 3 4B Instruct · Q4_K_M CPU';
+// One fixed local model: Qwen2.5 Coder 1.5B Instruct Q4_K_M, served by bundled llama.cpp CPU.
+const QWEN_MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf?download=true';
+const QWEN_MODEL_FILE = 'qwen2.5-coder-1.5b-instruct-q4_k_m.gguf';
+const QWEN_MIN_BYTES = 1050000000;
+const QWEN_EXPECTED_BYTES = 1120000000;
+const QWEN_CONTEXT_SIZE = 4096;
+const QWEN_RUNTIME_LABEL = 'Qwen2.5 Coder 1.5B Instruct · Q4_K_M CPU';
 
 let llamaServer = null;
 let llamaPort = null;
@@ -282,15 +282,15 @@ function assertTrustedLlmSender(event) {
   }
 }
 
-async function getGemmaModelPath() {
+async function getQwenModelPath() {
   const modelDirectory = path.join(app.getPath('userData'), 'models');
   await fs.mkdir(modelDirectory, { recursive: true });
-  return path.join(modelDirectory, GEMMA_MODEL_FILE);
+  return path.join(modelDirectory, QWEN_MODEL_FILE);
 }
 
-async function getExpectedGemmaSize() {
+async function getExpectedQwenSize() {
   try {
-    const response = await fetch(GEMMA_MODEL_URL, {
+    const response = await fetch(QWEN_MODEL_URL, {
       method: 'HEAD',
       redirect: 'follow',
       signal: AbortSignal.timeout(20000),
@@ -300,20 +300,20 @@ async function getExpectedGemmaSize() {
   } catch {
     // Use the published approximate size if HEAD is blocked.
   }
-  return GEMMA_EXPECTED_BYTES;
+  return QWEN_EXPECTED_BYTES;
 }
 
-async function downloadGemmaModel(sender, modelPath) {
+async function downloadQwenModel(sender, modelPath) {
   try {
     const existing = await fs.stat(modelPath);
-    if (existing.isFile() && existing.size >= GEMMA_MIN_BYTES) return modelPath;
+    if (existing.isFile() && existing.size >= QWEN_MIN_BYTES) return modelPath;
     await fs.rm(modelPath, { force: true });
   } catch {
     // First launch; no completed model yet.
   }
 
   const partialPath = modelPath + '.part';
-  const expectedSize = await getExpectedGemmaSize();
+  const expectedSize = await getExpectedQwenSize();
   let offset = 0;
   try { offset = (await fs.stat(partialPath)).size; } catch { /* start at zero */ }
   if (offset > expectedSize) {
@@ -326,30 +326,30 @@ async function downloadGemmaModel(sender, modelPath) {
     backend: 'cpu',
     progress: 2,
     message: offset > 0
-      ? 'Resuming Gemma 3 4B Q4_K_M download from saved partial data...'
-      : 'Downloading Gemma 3 4B Q4_K_M for offline use (about 2.49 GB)...',
+      ? 'Resuming Qwen2.5 Coder 1.5B Q4_K_M download from saved partial data...'
+      : 'Downloading Qwen2.5 Coder 1.5B Q4_K_M for offline use (about 1.12 GB)...',
   });
 
-  let response = await fetch(GEMMA_MODEL_URL, {
+  let response = await fetch(QWEN_MODEL_URL, {
     headers: offset > 0 ? { Range: 'bytes=' + offset + '-' } : {},
     redirect: 'follow',
     signal: AbortSignal.timeout(30 * 60 * 1000),
   });
   if (response.status === 416) {
     const partial = await fs.stat(partialPath).catch(() => null);
-    if (partial && partial.size >= GEMMA_MIN_BYTES) {
+    if (partial && partial.size >= QWEN_MIN_BYTES) {
       await fs.rename(partialPath, modelPath);
       return modelPath;
     }
     await fs.rm(partialPath, { force: true });
     offset = 0;
-    response = await fetch(GEMMA_MODEL_URL, { redirect: 'follow', signal: AbortSignal.timeout(30 * 60 * 1000) });
+    response = await fetch(QWEN_MODEL_URL, { redirect: 'follow', signal: AbortSignal.timeout(30 * 60 * 1000) });
   }
   if (response.status !== 200 && response.status !== 206) {
     if (response.status === 401 || response.status === 403) {
-      throw new Error('Hugging Face denied the model download. Open the Gemma 3 model page, accept Google Gemma terms with your account if requested, then retry the download.');
+      throw new Error('Hugging Face denied the model download. Open the Qwen 3 model page, accept Google Qwen terms with your account if requested, then retry the download.');
     }
-    throw new Error('Hugging Face returned HTTP ' + response.status + ' while downloading Gemma 3 4B.');
+    throw new Error('Hugging Face returned HTTP ' + response.status + ' while downloading Qwen2.5 Coder 1.5B.');
   }
 
   if (response.status === 200 && offset > 0) {
@@ -357,14 +357,14 @@ async function downloadGemmaModel(sender, modelPath) {
   } else if (response.status === 206) {
     const rangeStart = Number(response.headers.get('content-range')?.match(/^bytes (\d+)-/)?.[1]);
     if (Number.isFinite(rangeStart) && rangeStart !== offset) {
-      throw new Error('The resumed Gemma download returned an unexpected byte range. Retry to restart the download safely.');
+      throw new Error('The resumed Qwen download returned an unexpected byte range. Retry to restart the download safely.');
     }
   }
 
   const contentRangeTotal = Number(response.headers.get('content-range')?.match(/\/(\d+)$/)?.[1]) || 0;
   const contentLength = Number(response.headers.get('content-length')) || 0;
   const totalSize = contentRangeTotal || (contentLength ? offset + contentLength : expectedSize);
-  if (!response.body) throw new Error('Hugging Face returned an empty Gemma model download.');
+  if (!response.body) throw new Error('Hugging Face returned an empty Qwen model download.');
 
   const handle = await fs.open(partialPath, offset > 0 ? 'a' : 'w');
   let received = 0;
@@ -383,7 +383,7 @@ async function downloadGemmaModel(sender, modelPath) {
           type: 'progress',
           backend: 'cpu',
           progress: percent,
-          message: 'Downloading Gemma 3 4B · ' + (downloaded / 1073741824).toFixed(2) + ' / ' + (totalSize / 1073741824).toFixed(2) + ' GB',
+          message: 'Downloading Qwen2.5 Coder 1.5B · ' + (downloaded / 1073741824).toFixed(2) + ' / ' + (totalSize / 1073741824).toFixed(2) + ' GB',
         });
       }
     }
@@ -393,12 +393,12 @@ async function downloadGemmaModel(sender, modelPath) {
   }
 
   const completed = await fs.stat(partialPath);
-  if (completed.size < GEMMA_MIN_BYTES || (totalSize > 0 && completed.size < totalSize)) {
-    throw new Error('The Gemma download is incomplete. Saved partial data will be resumed when you retry.');
+  if (completed.size < QWEN_MIN_BYTES || (totalSize > 0 && completed.size < totalSize)) {
+    throw new Error('The Qwen download is incomplete. Saved partial data will be resumed when you retry.');
   }
   await fs.rm(modelPath, { force: true });
   await fs.rename(partialPath, modelPath);
-  sendLlmEvent(sender, { type: 'progress', backend: 'cpu', progress: 84, message: 'Gemma 3 4B saved locally. Starting native CPU inference...' });
+  sendLlmEvent(sender, { type: 'progress', backend: 'cpu', progress: 84, message: 'Qwen2.5 Coder 1.5B saved locally. Starting native CPU inference...' });
   return modelPath;
 }
 
@@ -435,7 +435,7 @@ async function waitForLlamaReady(sender, child, baseUrl, apiKey, logState) {
   while (Date.now() < deadline) {
     if (logState.error) throw new Error('Could not start llama.cpp CPU server: ' + logState.error);
     if (child.exitCode !== null) {
-      throw new Error('llama.cpp CPU server exited before Gemma became ready. ' + logState.text.slice(-4000));
+      throw new Error('llama.cpp CPU server exited before Qwen became ready. ' + logState.text.slice(-4000));
     }
     try {
       const response = await fetch(baseUrl + '/health', {
@@ -448,19 +448,19 @@ async function waitForLlamaReady(sender, child, baseUrl, apiKey, logState) {
     }
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
-  throw new Error('Gemma 3 4B did not finish loading in the startup window. ' + logState.text.slice(-4000));
+  throw new Error('Qwen2.5 Coder 1.5B did not finish loading in the startup window. ' + logState.text.slice(-4000));
 }
 
-async function startGemmaCpuServer(sender) {
+async function startQwenCpuServer(sender) {
   if (llamaReady) {
-    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: GEMMA_RUNTIME_LABEL });
+    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: QWEN_RUNTIME_LABEL });
     return;
   }
   if (llamaStartupPromise) return llamaStartupPromise;
 
   llamaStartupPromise = (async () => {
-    const modelPath = await getGemmaModelPath();
-    await downloadGemmaModel(sender, modelPath);
+    const modelPath = await getQwenModelPath();
+    await downloadQwenModel(sender, modelPath);
 
     const runtime = getLlamaServerPath();
     if (!(await fs.stat(runtime.executable).catch(() => null))) {
@@ -475,7 +475,7 @@ async function startGemmaCpuServer(sender) {
       '-m', modelPath,
       '--host', '127.0.0.1',
       '--port', String(llamaPort),
-      '-c', String(GEMMA_CONTEXT_SIZE),
+      '-c', String(QWEN_CONTEXT_SIZE),
       '-t', String(threads),
       '-tb', String(threads),
       '-b', '128',
@@ -487,7 +487,7 @@ async function startGemmaCpuServer(sender) {
       '--api-key', llamaApiKey,
     ];
 
-    sendLlmEvent(sender, { type: 'status', backend: 'cpu', progress: 87, message: 'Loading Gemma 3 4B into CPU memory...' });
+    sendLlmEvent(sender, { type: 'status', backend: 'cpu', progress: 87, message: 'Loading Qwen2.5 Coder 1.5B into CPU memory...' });
     llamaServer = spawn(runtime.executable, args, {
       cwd: runtime.directory,
       windowsHide: true,
@@ -505,7 +505,7 @@ async function startGemmaCpuServer(sender) {
 
     await waitForLlamaReady(sender, llamaServer, baseUrl, llamaApiKey, logState);
     llamaReady = true;
-    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: GEMMA_RUNTIME_LABEL });
+    sendLlmEvent(sender, { type: 'ready', backend: 'cpu', runtimeLabel: QWEN_RUNTIME_LABEL });
   })().catch((error) => {
     llamaReady = false;
     if (llamaServer && !llamaServer.killed) llamaServer.kill();
@@ -524,15 +524,15 @@ async function startGemmaCpuServer(sender) {
 
 ipcMain.handle('cairn-llm:load', async (event) => {
   assertTrustedLlmSender(event);
-  await startGemmaCpuServer(event.sender);
+  await startQwenCpuServer(event.sender);
 });
 
 ipcMain.handle('cairn-llm:generate', async (event, payload) => {
   assertTrustedLlmSender(event);
   if (!llamaReady || !llamaPort || !llamaApiKey) {
-    throw new Error('Gemma 3 4B is not ready. Wait until the model shows Ready offline.');
+    throw new Error('Qwen2.5 Coder 1.5B is not ready. Wait until the model shows Ready offline.');
   }
-  if (activeGenerationAbort) throw new Error('A Gemma 3 4B response is already running.');
+  if (activeGenerationAbort) throw new Error('A Qwen2.5 Coder 1.5B response is already running.');
 
   const controller = new AbortController();
   activeGenerationAbort = controller;
@@ -545,8 +545,8 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
         Authorization: 'Bearer ' + llamaApiKey,
       },
       body: JSON.stringify({
-        model: 'gemma-3-4b',
-        messages: normalizeGemmaMessages(payload?.messages),
+        model: 'qwen2.5-coder-1.5b-instruct',
+        messages: normalizeQwenMessages(payload?.messages),
         stream: true,
         max_tokens: Math.max(1, Math.min(384, Number(payload?.maxNewTokens) || 256)),
         temperature: Math.max(0, Math.min(2, Number(payload?.temperature) || 0.25)),
@@ -557,9 +557,9 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      throw new Error('Gemma 3 CPU server returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 1000) : ''));
+      throw new Error('Qwen 3 CPU server returned HTTP ' + response.status + (detail ? ': ' + detail.slice(0, 1000) : ''));
     }
-    if (!response.body) throw new Error('Gemma 3 CPU server returned an empty response stream.');
+    if (!response.body) throw new Error('Qwen 3 CPU server returned an empty response stream.');
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -590,7 +590,7 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
     }
     buffer += decoder.decode();
     if (buffer.trim()) consumeBlock(buffer);
-    if (!finalText.trim()) throw new Error('Gemma 3 loaded, but returned no text. Retry the prompt.');
+    if (!finalText.trim()) throw new Error('Qwen 3 loaded, but returned no text. Retry the prompt.');
     return finalText.trim();
   } finally {
     activeGenerationAbort = null;
@@ -1082,10 +1082,21 @@ async function githubApiRequest(token, endpoint, options = {}) {
   try { data = text ? JSON.parse(text) : null; } catch { data = { message: text.slice(0, 1000) }; }
   if (!response.ok) {
     const detail = data && typeof data.message === 'string' ? data.message : 'GitHub API request failed.';
-    const permissionHint = response.status === 403 || response.status === 404
-      ? ' Check that the Fine-grained token includes Metadata read and Contents read/write for this repository.'
-      : '';
-    throw new Error('GitHub HTTP ' + response.status + ': ' + detail + permissionHint);
+    const accepted = response.headers.get('x-accepted-github-permissions');
+    const remaining = response.headers.get('x-ratelimit-remaining');
+    const reset = Number(response.headers.get('x-ratelimit-reset') || 0);
+    const sso = response.headers.get('x-github-sso');
+    let hint = '';
+    if (response.status === 401) {
+      hint = ' The token may be invalid, expired, or revoked. Create a new Fine-grained token and reconnect.';
+    } else if (response.status === 403 && remaining === '0') {
+      hint = ' GitHub API rate limit is exhausted' + (reset ? '; it resets at ' + new Date(reset * 1000).toLocaleString() : '') + '.';
+    } else if (response.status === 403 || response.status === 404) {
+      hint = ' Confirm this token has Metadata: Read-only and Contents: Read and write, and that the intended repository is selected in token access.';
+      if (accepted) hint += ' GitHub accepts: ' + accepted + '.';
+      if (sso) hint += ' GitHub SSO authorization may also be required.';
+    }
+    throw new Error('GitHub HTTP ' + response.status + ': ' + detail + hint);
   }
   return data;
 }
@@ -1123,6 +1134,9 @@ ipcMain.handle('cairn-github:connect', async (event, tokenValue) => {
     throw new Error('Windows secure storage is unavailable. Cairn will not save your token as plain text.');
   }
   const user = await githubApiRequest(token, '/user');
+  // /user alone does not prove that the token can list its repositories.
+  // Validate Metadata access before marking the UI connected or persisting the token.
+  await githubApiRequest(token, '/user/repos?per_page=1&sort=updated&direction=desc&affiliation=owner,collaborator,organization_member');
   const encrypted = safeStorage.encryptString(token);
   await fs.writeFile(GITHUB_TOKEN_FILE, encrypted, { mode: 0o600 });
   return {

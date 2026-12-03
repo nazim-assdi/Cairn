@@ -54,7 +54,14 @@ export const GitHubPanel: React.FC<GitHubPanelProps> = ({
     if (!window.cairnGitHub) throw new Error('GitHub connector is unavailable. Reinstall Cairn.');
     const list = await window.cairnGitHub.listRepos();
     setRepos(list);
-    if (!repoName && list[0]) {
+    if (!list.length) {
+      setRepoName('');
+      setBranch('');
+      setEntries([]);
+      setError('No repositories are accessible to this token. Check token repository selection and Metadata: Read permission, then refresh.');
+      return;
+    }
+    if (!list.some((item) => item.fullName === repoName)) {
       setRepoName(list[0].fullName);
       setBranch(list[0].defaultBranch);
     }
@@ -98,16 +105,16 @@ export const GitHubPanel: React.FC<GitHubPanelProps> = ({
     try {
       const result = await window.cairnGitHub.connect(value);
       setToken('');
+      setRepos([]);
+      setRepoName('');
+      setBranch('');
+      setEntries([]);
+      setSelectedPath('');
+      setFileContent('');
       onConnected(result.user);
-      const list = await window.cairnGitHub.listRepos();
-      setRepos(list);
-      if (list[0]) {
-        setRepoName(list[0].fullName);
-        setBranch(list[0].defaultBranch);
-      }
-      setNotice('GitHub connected. Your token is encrypted in Windows secure storage.');
+      setNotice('GitHub connected. Loading accessible repositories…');
     } catch (err) {
-      setToken('');
+      // Keep the entered token so the user can correct permissions and retry.
       setError(err instanceof Error ? err.message : 'GitHub connection failed.');
     } finally {
       setBusy(false); setBusyLabel('');

@@ -1,4 +1,4 @@
-function normalizeGemmaMessages(input) {
+function normalizeQwenMessages(input) {
   const source = Array.isArray(input) ? input : [];
   const systemParts = [];
   const normalized = [];
@@ -24,20 +24,16 @@ function normalizeGemmaMessages(input) {
   }
 
   const systemPrompt = systemParts.join('\n\n');
-  if (normalized.length && normalized[0].role === 'user') {
-    if (systemPrompt) {
-      normalized[0].content = systemPrompt + '\n\nUSER MESSAGE AND CONVERSATION:\n' + normalized[0].content;
-    }
-  } else if (normalized.length && normalized[0].role === 'assistant') {
+  if (systemPrompt) normalized.unshift({ role: 'system', content: systemPrompt });
+  if (normalized.length && normalized[0].role === 'assistant') {
     normalized.unshift({
       role: 'user',
-      content: (systemPrompt ? systemPrompt + '\n\n' : '') + 'Continue the conversation using the context that follows.',
+      content: 'Continue the conversation using the context that follows.',
     });
-  } else if (systemPrompt) {
-    normalized.push({ role: 'user', content: systemPrompt + '\n\nPlease respond to the next user message.' });
+  } else if (normalized.length === 1 && normalized[0].role === 'system') {
+    normalized.push({ role: 'user', content: 'Please respond to the next user message.' });
   }
-
   return normalized;
 }
 
-module.exports = { normalizeGemmaMessages };
+module.exports = { normalizeQwenMessages };

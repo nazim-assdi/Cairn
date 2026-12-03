@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GEMMA_EXPECTED_BYTES, GEMMA_MODEL_FILE, GEMMA_MODEL_URL, GEMMA_CONTEXT_TOKENS, getCpuThreadCount, selectGemmaRuntime } from './localLlmRuntime';
-import { GEMMA_MODEL_ID } from '../types/workspace';
+import {
+  QWEN_EXPECTED_BYTES, QWEN_MODEL_FILE, QWEN_MODEL_URL,
+  QWEN_CONTEXT_TOKENS, getCpuThreadCount, selectQwenRuntime,
+} from './localLlmRuntime';
+import { QWEN_MODEL_ID } from '../types/workspace';
 
-test('selects only Gemma 3 4B Instruct Q4_K_M for native CPU', () => {
-  const selected = selectGemmaRuntime();
+test('selects only Qwen2.5 Coder 1.5B Instruct Q4_K_M for native CPU', () => {
+  const selected = selectQwenRuntime();
   assert.equal(selected.backend, 'cpu');
-  assert.equal(selected.modelId, GEMMA_MODEL_ID);
-  assert.equal(selected.modelFile, 'gemma-3-4b-it-Q4_K_M.gguf');
-  assert.equal(selected.contextTokens, GEMMA_CONTEXT_TOKENS);
-  assert.equal(selected.expectedStorageBytes, GEMMA_EXPECTED_BYTES);
-  assert.match(GEMMA_MODEL_URL, /ggml-org\/gemma-3-4b-it-GGUF/);
-  assert.equal(GEMMA_MODEL_FILE, selected.modelFile);
+  assert.equal(selected.modelId, QWEN_MODEL_ID);
+  assert.equal(selected.modelFile, 'qwen2.5-coder-1.5b-instruct-q4_k_m.gguf');
+  assert.equal(selected.contextTokens, QWEN_CONTEXT_TOKENS);
+  assert.equal(selected.expectedStorageBytes, QWEN_EXPECTED_BYTES);
+  assert.match(QWEN_MODEL_URL, /Qwen\/Qwen2\.5-Coder-1\.5B-Instruct-GGUF/);
+  assert.equal(QWEN_MODEL_FILE, selected.modelFile);
 });
 
 test('caps default CPU thread count to four', () => {
