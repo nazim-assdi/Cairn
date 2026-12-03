@@ -23,14 +23,16 @@ To create the installer locally on Windows:
 npm run build:desktop
 ```
 
-The installer is written to `release/`.
+The installer is written to `release/`. The Windows build workflow automatically downloads and bundles the llama.cpp CPU runtime.
 
 ## Local data and AI
 
 - Uploaded PDF, DOCX and TXT/Markdown/CSV text, chat sessions, and generated media are kept in the app's local browser vault (IndexedDB).
-- Cairn uses one built-in neural model: Qwen 2.5 Coder 1.5B Instruct, quantized to Q4F16 and executed with a single-threaded, memory-conservative CPU/WASM backend. It does not switch to a separate GPU model or require Ollama.
-- The Qwen 1.5B model weights need an internet connection for the first download. Once cached, the same model can be loaded offline.
-- Scanned PDFs without a selectable text layer are not OCR-processed.
+- Cairn ships with **one model only: Google Gemma 3 4B Instruct, Q4_K_M GGUF**, served locally by the bundled llama.cpp CPU runtime. No Qwen, other model choices, ONNX/WASM, WebGPU, cloud inference, Ollama installation, or API keys are used.
+- The model file is about **2.49 GB**. An internet connection is needed for the first download; interrupted downloads resume from saved partial data. After the model is saved, chat runs offline.
+- If Hugging Face returns HTTP 401/403, sign in there and accept the Google Gemma model terms on the model page, then retry the download.
+- CPU-first defaults use a 2,048-token context, one active response, Q8 KV cache, and up to four CPU threads. These settings reduce memory use while keeping generation responsive; actual speed depends on the computer's CPU and free RAM.
+- Scanned PDFs without a selectable text layer are not OCR-processed. This Gemma chat build is text-only and does not inspect image pixels.
 
 ## Current media renderer
 
@@ -38,4 +40,4 @@ The current local image renderer draws Canvas/SVG scenes and document graphics. 
 
 ## Security and privacy
 
-The Electron window uses context isolation, sandboxing, and disabled Node integration. The packaged app is served from a restricted `app://cairn` origin; external HTTP(S) links open in the system browser.
+The Electron window uses context isolation, sandboxing, and disabled Node integration. The packaged app is served from a restricted `app://cairn` origin; external HTTP(S) links open in the system browser. The llama.cpp API listens only on localhost and uses a random per-session API key.

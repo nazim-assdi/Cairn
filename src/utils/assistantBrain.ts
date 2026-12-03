@@ -449,7 +449,7 @@ if __name__ == "__main__":
     print(json.dumps(analyze_local_records(["notes.txt"]), indent=2))
 \`\`\`
 
-For custom open-ended Python generation across arbitrary libraries, connect **Qwen 2.5 Coder 7B (Local Ollama)** or load **Qwen 2.5 Coder 1.5B** in **AI Settings**.`,
+For custom open-ended Python generation across arbitrary libraries, connect **Gemma 3 4B Instruct (built-in CPU runtime)** or load **Gemma 3 4B Instruct** in **AI Settings**.`,
       followUps: [
         'Add error logging and CLI arguments',
         'Rewrite this in TypeScript',
@@ -536,7 +536,7 @@ export async function runSafely<T>(task: () => Promise<T>): Promise<TaskResult<T
 }
 \`\`\`
 
-Tip: For arbitrary multi-file refactoring and full 7B neural code synthesis, connect **Qwen 2.5 Coder 7B** via **AI Settings** (Ollama or In-Browser ONNX).`,
+Tip: For arbitrary multi-file refactoring and full 7B neural code synthesis, connect **Gemma 3 4B Instruct** via **AI Settings** (built-in offline CPU engine).`,
     followUps: [
       'Convert this pattern to Python',
       'Add retry with exponential backoff',
@@ -586,7 +586,7 @@ export function routeOfflineQuery(params: {
 • **/json \`<payload>\`** — Validate and pretty-print JSON offline
 • **/image**, **/audio**, **/video** — Synthesize PNG visuals, WAV briefings, or WebM recaps locally
 
-Open **AI Settings** in the top workspace bar to connect **Qwen 2.5 Coder 7B (Ollama)**, cache in-browser ONNX weights, or customize your system prompt and temperature.`,
+Open **AI Settings** in the top workspace bar to use the built-in Gemma 3 4B offline CPU model or customize your system prompt and temperature.`,
       intent: 'conversation',
       citations: [],
       extractedMetrics: [],
@@ -645,7 +645,7 @@ Open **AI Settings** in the top workspace bar to connect **Qwen 2.5 Coder 7B (Ol
         `• **${img.name}** — ${img.width}×${img.height} px · ${formatBytes(img.sizeBytes)}`
     );
     return {
-      answer: `Attached ${attachments.length} image${attachments.length > 1 ? 's' : ''} locally on-device:\n\n${lines.join('\n')}\n\nNote: Built-in Edge AI inspected file metadata privately in your browser. To run visual Q&A on pixels, connect a vision-capable local Ollama model (e.g. \`qwen2.5vl\` or \`llava\`) in **AI Settings**, or tell me how you want to transform these findings into a document briefing.`,
+      answer: `Attached ${attachments.length} image${attachments.length > 1 ? 's' : ''} locally on-device:\n\n${lines.join('\n')}\n\nNote: Built-in Edge AI inspected file metadata privately in your browser. The built-in Gemma 3 4B chat mode is text-only in this Cairn release, so it cannot inspect image pixels. Describe the image in text or ask me to summarize the extracted file information.`,
       intent: 'conversation',
       citations: [],
       extractedMetrics: [],
@@ -708,7 +708,7 @@ Open **AI Settings** in the top workspace bar to connect **Qwen 2.5 Coder 7B (Ol
   const convoIntent = detectConversationalIntent(effectiveQuery);
   if (convoIntent === 'greeting' && isBengaliText(effectiveQuery)) {
     return {
-      answer: `হ্যালো! আমি **Cairn**, আপনার সম্পূর্ণ অফলাইন এআই অ্যাসিস্ট্যান্ট। আপনার ভল্টে বর্তমানে **${selectedDocs.length}টি ডকুমেন্ট** যুক্ত আছে।\n\nআমি আপনার জন্য যা যা করতে পারি:\n• **PDF, DOCX ও TXT** ফাইল বিশ্লেষণ ও সাইটেশনসহ উত্তর\n• **Qwen 2.5 Coder 7B** (Ollama বা ব্রাউজার ONNX) দিয়ে কোডিং ও চ্যাট\n• চ্যাটের ভেতরেই **Image, Audio ও Video** তৈরি\n\nযেকোনো প্রশ্ন বাংলায় বা ইংরেজিতে করুন!`,
+      answer: `হ্যালো! আমি **Cairn**, আপনার সম্পূর্ণ অফলাইন এআই অ্যাসিস্ট্যান্ট। আপনার ভল্টে বর্তমানে **${selectedDocs.length}টি ডকুমেন্ট** যুক্ত আছে।\n\nআমি আপনার জন্য যা যা করতে পারি:\n• **PDF, DOCX ও TXT** ফাইল বিশ্লেষণ ও সাইটেশনসহ উত্তর\n• **Gemma 3 4B Instruct** দিয়ে অফলাইন কোডিং ও চ্যাট\n• চ্যাটের ভেতরেই **Image, Audio ও Video** তৈরি\n\nযেকোনো প্রশ্ন বাংলায় বা ইংরেজিতে করুন!`,
       intent: 'conversation',
       citations: [],
       extractedMetrics: [],
@@ -768,7 +768,7 @@ Open **AI Settings** in the top workspace bar to connect **Qwen 2.5 Coder 7B (Ol
 
   // General offline conversational fallback when query is unrelated to documents
   return {
-    answer: `I am running in **Instant Edge AI** mode right now. While I can immediately analyze your **${selectedDocs.length} local documents**, run **calculations (\`/calc\`)**, format **JSON (\`/json\`)**, generate **code (\`/code\`)**, and render **PNG/WAV/WebM media**, open-ended world knowledge answers work best with a neural model.\n\n• Click **AI Settings** above to connect **Qwen 2.5 Coder 7B (Local Ollama)** or load **Qwen 2.5 Coder 0.5B / 1.5B** directly in your browser.\n• Or try \`/help\` to explore built-in offline tools.`,
+    answer: `I am running in **Instant Edge AI** mode right now. While I can immediately analyze your **${selectedDocs.length} local documents**, run **calculations (\`/calc\`)**, format **JSON (\`/json\`)**, generate **code (\`/code\`)**, and render **PNG/WAV/WebM media**, open-ended world knowledge answers work best with a neural model.\n\n• Click **AI Settings** above to connect **Gemma 3 4B Instruct (built-in CPU runtime)** or load **Gemma 3 4B Instruct** directly in your browser.\n• Or try \`/help\` to explore built-in offline tools.`,
     intent: 'conversation',
     citations: [],
     extractedMetrics: [],
@@ -779,6 +779,6 @@ Open **AI Settings** in the top workspace bar to connect **Qwen 2.5 Coder 7B (Ol
       '/help',
     ],
     briefingTitle: 'Cairn Local AI',
-    briefingBullets: ['Connect Qwen 2.5 Coder 7B or use built-in tools offline.'],
+    briefingBullets: ['Connect Gemma 3 4B Instruct or use built-in tools offline.'],
   };
 }

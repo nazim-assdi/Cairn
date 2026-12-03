@@ -11,7 +11,7 @@ import {
   ChatSession,
   CitationRef,
   DEFAULT_AI_SETTINGS,
-  QWEN_MODEL_ID,
+  GEMMA_MODEL_ID,
   ImageAttachment,
   ImageStylePreset,
   MediaArtifact,
@@ -117,11 +117,11 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  // Cairn uses one fixed local model: Qwen 2.5 Coder 1.5B Q4F16 on CPU/WASM.
+  // Cairn uses one fixed local model: Gemma 3 4B Instruct Q4_K_M on native CPU.
   const [neuralStatus, setNeuralStatus] = useState<NeuralModelStatus>('idle');
   const [neuralProgress, setNeuralProgress] = useState(0);
   const [neuralStatusMessage, setNeuralStatusMessage] = useState('');
-  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Qwen 2.5 Coder 1.5B · CPU');
+  const [activeRuntimeLabel, setActiveRuntimeLabel] = useState('Gemma 3 4B Instruct · CPU');
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadInitialAiSettings());
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -168,35 +168,35 @@ export default function App() {
         loading = false;
         ready = true;
         setStatusError(null);
-        setActiveRuntimeLabel(evt.runtimeLabel || 'Qwen 2.5 Coder');
+        setActiveRuntimeLabel(evt.runtimeLabel || 'Gemma 3 4B');
         setNeuralStatusMessage(
-          `${evt.runtimeLabel || 'Qwen 2.5 Coder 1.5B · CPU'} ready · CPU/WASM · saved model cache enabled.`
+          `${evt.runtimeLabel || 'Gemma 3 4B Instruct · CPU'} ready · native CPU · saved model cache enabled.`
         );
       }
       if (evt.status === 'error') {
         loading = false;
         ready = false;
-        setStatusError(evt.message || 'The local Qwen model could not be loaded.');
+        setStatusError(evt.message || 'The local Gemma 3 4B model could not be loaded.');
       }
     });
     llmBridgeRef.current = bridge;
 
-    const loadQwen = () => {
+    const loadGemma 3 4B = () => {
       if (disposed || loading || ready) return;
       loading = true;
       setStatusError(null);
       setNeuralStatus('loading');
       setNeuralProgress(1);
-      setNeuralStatusMessage('Loading the single Qwen 2.5 Coder 1.5B Q4F16 CPU/WASM model...');
-      bridge.loadModel(QWEN_MODEL_ID);
+      setNeuralStatusMessage('Loading the single Gemma 3 4B Instruct Q4_K_M native CPU model...');
+      bridge.loadModel(GEMMA_MODEL_ID);
     };
 
     // On first launch, use the persistent cache or download the model once.
-    loadQwen();
+    loadGemma 3 4B();
 
     // Retry automatically when internet connectivity returns after a failed first download.
     const retryWhenOnline = () => {
-      if (!ready && !loading) loadQwen();
+      if (!ready && !loading) loadGemma 3 4B();
     };
     window.addEventListener('online', retryWhenOnline);
 
@@ -350,7 +350,7 @@ export default function App() {
 
   const handleRetryModel = () => {
     setStatusError(null);
-    llmBridgeRef.current?.loadModel(QWEN_MODEL_ID);
+    llmBridgeRef.current?.loadModel(GEMMA_MODEL_ID);
   };
 
   const handleStopGeneration = () => {
@@ -483,10 +483,10 @@ export default function App() {
 
     if (neuralStatus !== 'ready' || !llmBridgeRef.current) {
       const message = neuralStatus === 'loading'
-        ? 'The local Qwen model is downloading or loading from its saved cache. Please wait for Ready offline.'
+        ? 'The local Gemma 3 4B model is downloading or loading from its saved cache. Please wait for Ready offline.'
         : neuralStatus === 'error'
-          ? `${neuralStatusMessage || 'The local Qwen runtime could not start.'} Use Retry Local Model after addressing this error.`
-          : 'The local Qwen model is not ready. Connect to the internet for its first model download; cached files are reused on later launches.';
+          ? `${neuralStatusMessage || 'The local Gemma 3 4B runtime could not start.'} Use Retry Local Model after addressing this error.`
+          : 'The local Gemma 3 4B model is not ready. Connect to the internet for its first model download; cached files are reused on later launches.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
@@ -503,7 +503,7 @@ export default function App() {
     }
 
     if (attachments && attachments.length > 0) {
-      const message = 'Qwen 2.5 Coder is a text-and-code model and cannot inspect image pixels. Remove the image attachment and send the text prompt.';
+      const message = 'Gemma 3 4B is a text-and-code model and cannot inspect image pixels. Remove the image attachment and send the text prompt.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
@@ -567,14 +567,14 @@ export default function App() {
     } catch (error) {
       setStreamingText(null);
       setIsGenerating(false);
-      const message = error instanceof Error ? error.message : 'Local Qwen generation failed.';
+      const message = error instanceof Error ? error.message : 'Local Gemma 3 4B generation failed.';
       setStatusError(message);
       await commitSessionUpdate(targetSessionId, query, (prev) => [
         ...prev,
         {
           id: `msg-a-${Date.now() + 1}`,
           role: 'assistant',
-          content: `Local Qwen error: ${message}`,
+          content: `Local Gemma 3 4B error: ${message}`,
           createdAt: Date.now() + 1,
           intent: 'general',
           engineLabel: activeRuntimeLabel,

@@ -1,127 +1,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalLlmBridge } from './localLlmClient';
-import { QWEN_MODEL_ID } from '../types/workspace';
+import { LocalLlmApi, LocalLlmBridge } from './localLlmClient';
+import { GEMMA_MODEL_ID } from '../types/workspace';
 
-type Listener = (event: any) => void;
-class MockWorker {
-  static instances: MockWorker[] = [];
-  readonly messages: any[] = [];
-  readonly listeners = new Map<string, Listener[]>();
-  terminated = false;
-  constructor(_url: URL, _options?: WorkerOptions) { MockWorker.instances.push(this); }
-  addEventListener(type: string, listener: Listener) {
-    const values = this.listeners.get(type) ?? [];
-    values.push(listener);
-    this.listeners.set(type, values);
+class MockLlmApi implements LocalLlmApi {
+  events = new Set<(event: any) => void>();
+  loads = 0;
+  lastRequest: any = null;
+  interrupted = false;
+  finish: ((text: string) => void) | null = null;
+
+  load() { this.loads += 1; return Promise.resolve(); }
+  generate(payload: any) {
+    this.lastRequest = payload;
+    return new Promise<string>((resolve) => { this.finish = resolve; });
   }
-  postMessage(message: any) { this.messages.push(message); }
-  terminate() { this.terminated = true; }
-  emit(type: string, event: any = {}) {
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  interrupt() { this.interrupted = true; }
+  onEvent(listener: (event: any) => void) {
+    this.events.add(listener);
+    return () => this.events.delete(listener);
   }
-}
-const originalWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
-function installMockWorker() {
-  MockWorker.instances = [];
-  Object.defineProperty(globalThis, 'Worker', { configurable: true, writable: true, value: MockWorker });
-}
-function restoreWorker() {
-  if (originalWorkerDescriptor) Object.defineProperty(globalThis, 'Worker', originalWorkerDescriptor);
-  else delete (globalThis as { Worker?: unknown }).Worker;
-}
-function emitReady(worker: MockWorker) {
-  worker.emit('message', {
-    data: {
-      type: 'ready',
-      modelId: QWEN_MODEL_ID,
-      backend: 'wasm',
-      runtimeLabel: 'Qwen 2.5 Coder 1.5B · CPU',
-    },
-  });
+  emit(event: any) { for (const listener of this.events) listener(event); }
 }
 
-test('loads only Qwen 2.5 Coder 1.5B through CPU/WASM', () => {
-  installMockWorker();
-  try {
-    const events: any[] = [];
-    const bridge = new LocalLlmBridge((event) => events.push(event));
-    bridge.loadModel(QWEN_MODEL_ID);
-    const worker = MockWorker.instances[0];
-    assert.deepEqual(worker.messages[0], { type: 'load', modelId: QWEN_MODEL_ID });
-    emitReady(worker);
-    assert.equal(events.at(-1).status, 'ready');
-    assert.equal(events.at(-1).backend, 'wasm');
-    assert.equal(events.at(-1).runtimeLabel, 'Qwen 2.5 Coder 1.5B · CPU');
-    assert.equal(MockWorker.instances.length, 1);
-    bridge.dispose();
-  } finally { restoreWorker(); }
+test('loads only Gemma 3 4B Instruct through native CPU', () => {
+  const api = new MockLlmApi();
+  const states: any[] = [];
+  const bridge = new LocalLlmBridge((event) => states.push(event), api);
+  bridge.loadModel();
+  assert.equal(api.loads, 1);
+  api.emit({ type: 'ready', runtimeLabel: 'Gemma 3 4B Instruct · Q4_K_M CPU' });
+  assert.equal(states.at(-1).status, 'ready');
+  assert.equal(states.at(-1).modelId, GEMMA_MODEL_ID);
+  assert.equal(states.at(-1).backend, 'cpu');
+  bridge.dispose();
 });
 
-test('streams and resolves a CPU/WASM response normally', async () => {
-  installMockWorker();
-  try {
-    const bridge = new LocalLlmBridge(() => undefined);
-    bridge.loadModel();
-    const worker = MockWorker.instances[0];
-    emitReady(worker);
-    const streamed: string[] = [];
-    const pending = bridge.generate([{ role: 'user', content: 'Say hello' }], (text) => streamed.push(text));
-    const request = worker.messages.find((message) => message.type === 'generate');
-    worker.emit('message', { data: { type: 'token', requestId: request.requestId, text: 'Hello' } });
-    worker.emit('message', { data: { type: 'done', requestId: request.requestId, text: 'Hello!' } });
-    assert.equal(await pending, 'Hello!');
-    assert.deepEqual(streamed, ['Hello']);
-    bridge.dispose();
-  } finally { restoreWorker(); }
+test('streams incremental tokens and resolves the final response', async () => {
+  const api = new MockLlmApi();
+  const bridge = new LocalLlmBridge(() => undefined, api);
+  bridge.loadModel();
+  api.emit({ type: 'ready' });
+  const streamed: string[] = [];
+  const pending = bridge.generate([{ role: 'user', content: 'Say hello' }], (text) => streamed.push(text));
+  const id = api.lastRequest.requestId;
+  api.emit({ type: 'token', requestId: id, text: 'Hello' });
+  api.finish?.('Hello!');
+  assert.equal(await pending, 'Hello!');
+  assert.deepEqual(streamed, ['Hello']);
+  assert.equal(api.lastRequest.messages[0].content, 'Say hello');
+  bridge.dispose();
 });
 
-test('caps generation at 256 tokens for the compact CPU model', () => {
-  installMockWorker();
-  try {
-    const bridge = new LocalLlmBridge(() => undefined);
-    bridge.loadModel();
-    const worker = MockWorker.instances[0];
-    emitReady(worker);
-    const pending = bridge.generate([{ role: 'user', content: 'Test' }], () => undefined, { maxNewTokens: 2048 });
-    const request = worker.messages.find((message) => message.type === 'generate');
-    assert.equal(request.maxNewTokens, 256);
-    worker.emit('message', { data: { type: 'done', requestId: request.requestId, text: 'Done' } });
-    void pending;
-    bridge.dispose();
-  } finally { restoreWorker(); }
+test('limits generation length for responsive CPU use', async () => {
+  const api = new MockLlmApi();
+  const bridge = new LocalLlmBridge(() => undefined, api);
+  bridge.loadModel();
+  api.emit({ type: 'ready' });
+  const pending = bridge.generate([{ role: 'user', content: 'Test' }], () => undefined, { maxNewTokens: 2048 });
+  assert.equal(api.lastRequest.maxNewTokens, 384);
+  api.finish?.('Done');
+  await pending;
+  bridge.dispose();
 });
 
-test('does not start a second model or fallback worker after a CPU worker crash', () => {
-  installMockWorker();
-  try {
-    const events: any[] = [];
-    const bridge = new LocalLlmBridge((event) => events.push(event));
-    bridge.loadModel();
-    const worker = MockWorker.instances[0];
-    worker.emit('message', { data: { type: 'status', backend: 'wasm', message: 'Starting Qwen 1.5B', progress: 2 } });
-    emitReady(worker);
-    worker.emit('error', { message: 'WASM worker stopped' });
-    assert.equal(worker.terminated, true);
-    assert.equal(MockWorker.instances.length, 1);
-    assert.equal(events.at(-1).status, 'error');
-    assert.match(events.at(-1).message, /CPU\/WASM Qwen 1\.5B worker stopped/);
-    bridge.dispose();
-  } finally { restoreWorker(); }
+test('forwards stop requests to the native server bridge', () => {
+  const api = new MockLlmApi();
+  const bridge = new LocalLlmBridge(() => undefined, api);
+  bridge.interrupt();
+  assert.equal(api.interrupted, true);
+  bridge.dispose();
 });
 
-test('surfaces CPU generation errors directly', async () => {
-  installMockWorker();
-  try {
-    const bridge = new LocalLlmBridge(() => undefined);
-    bridge.loadModel();
-    const worker = MockWorker.instances[0];
-    emitReady(worker);
-    const pending = bridge.generate([{ role: 'user', content: 'Test' }], () => undefined);
-    const request = worker.messages.find((message) => message.type === 'generate');
-    worker.emit('message', { data: { type: 'gen-error', requestId: request.requestId, error: 'CPU/WASM inference failed' } });
-    await assert.rejects(pending, /CPU\/WASM inference failed/);
-    assert.equal(MockWorker.instances.length, 1);
-    bridge.dispose();
-  } finally { restoreWorker(); }
+test('rejects generation until Gemma has finished loading', async () => {
+  const bridge = new LocalLlmBridge(() => undefined, new MockLlmApi());
+  await assert.rejects(
+    bridge.generate([{ role: 'user', content: 'Test' }], () => undefined),
+    /Gemma 3 4B native CPU runtime is still loading/
+  );
+  bridge.dispose();
 });

@@ -16,8 +16,6 @@
     "build:desktop": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
-    "@huggingface/transformers": "^4.3.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -79,6 +77,15 @@
       "shortcutName": "Cairn",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/llama",
+        "to": "llama",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   }
 }

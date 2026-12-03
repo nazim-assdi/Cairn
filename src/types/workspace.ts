@@ -135,7 +135,7 @@ export const AI_PERSONAS: AiPersonaPreset[] = [
     label: 'Senior Software Engineer',
     description: 'Clean production code, debugging, architecture, and TypeScript/Python helpers',
     systemPrompt:
-      'You are Cairn powered by Qwen 2.5 Coder. Write clean, well-typed, production-ready code with concise explanations and edge-case handling.',
+      'You are Cairn powered by Gemma 3 4B Instruct. Reply in the language used by the user. Write clean, well-typed, production-ready code with concise explanations and edge-case handling.',
     defaultTemperature: 0.15,
   },
   {
@@ -174,7 +174,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   maxTokens: 256,
 };
 
-export const QWEN_MODEL_ID = 'onnx-community/Qwen2.5-Coder-1.5B-Instruct' as const;
-export type AiEngineId = typeof QWEN_MODEL_ID;
+export const GEMMA_MODEL_ID = 'ggml-org/gemma-3-4b-it-GGUF:Q4_K_M' as const;
+export type AiEngineId = typeof GEMMA_MODEL_ID;
 
 export type NeuralModelStatus = 'idle' | 'loading' | 'ready' | 'error';

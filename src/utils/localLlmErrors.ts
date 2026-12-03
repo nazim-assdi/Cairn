@@ -1,25 +1,19 @@
-export type LocalRuntimeBackend = 'wasm';
+export type LocalRuntimeBackend = 'cpu';
 
 export function getLocalModelRuntimeError(error: unknown): string {
-  let message = 'Unknown local model runtime error';
-  if (error instanceof Error && error.message) message = error.message;
-  else if (typeof error === 'string' && error) message = error;
-  else if (error && typeof error === 'object' && 'message' in error) {
-    const candidate = (error as { message?: unknown }).message;
-    if (typeof candidate === 'string' && candidate) message = candidate;
-  } else {
-    try { message = JSON.stringify(error) || message; } catch { /* stable fallback */ }
-  }
-
-  const isMemoryAllocationFailure =
-    /out of memory|memory allocation|allocation failed|cannot allocate|failed to allocate|oom|array buffer allocation|std::bad_alloc|bad_alloc|error_code:\s*6/i.test(message);
-
-  if (isMemoryAllocationFailure) {
+  const message = error instanceof Error ? error.message : String(error || 'Unknown local model error');
+  if (/bad_alloc|out of memory|allocation failed|not enough memory|insufficient memory/i.test(message)) {
     return (
-      'The CPU/WASM runtime could not reserve enough memory for the Qwen 1.5B model. This can be caused by the WASM memory limit or low free system RAM. ' +
-      'Close other applications, browser tabs and large files, then restart Cairn and retry. ' +
-      'The model files remain cached. Details: ' + message
+      'Gemma 3 4B CPU could not reserve enough memory. Close large applications, ' +
+      'keep the context at its 2,048-token default, and restart Cairn. ' +
+      'The downloaded model file is preserved. Details: ' + message
     );
   }
-  return message;
+  if (/fetch failed|network|enotfound|econn|timed out|403|401/i.test(message)) {
+    return (
+      'Cairn could not download or reach the Gemma 3 4B model. Check your internet connection ' +
+      'and Hugging Face model access, then retry. Any completed download data is preserved. Details: ' + message
+    );
+  }
+  return 'Gemma 3 4B native CPU runtime error: ' + message;
 }

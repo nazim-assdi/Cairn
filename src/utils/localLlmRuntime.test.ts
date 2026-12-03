@@ -1,24 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QWEN_MODEL_ID } from '../types/workspace';
-import { CPU_WASM_SESSION_OPTIONS, selectQwenRuntime } from './localLlmRuntime';
+import { GEMMA_EXPECTED_BYTES, GEMMA_MODEL_FILE, GEMMA_MODEL_URL, GEMMA_CONTEXT_TOKENS, getCpuThreadCount, selectGemmaRuntime } from './localLlmRuntime';
+import { GEMMA_MODEL_ID } from '../types/workspace';
 
-test('selects the single Qwen 1.5B Q4F16 model on the CPU/WASM backend', () => {
-  const selected = selectQwenRuntime();
-  assert.equal(selected.backend, 'wasm');
-  assert.equal(selected.modelId, QWEN_MODEL_ID);
-  assert.equal(selected.modelId, 'onnx-community/Qwen2.5-Coder-1.5B-Instruct');
-  assert.equal(selected.dtype, 'q4f16');
-  assert.equal(selected.runtimeLabel, 'Qwen 2.5 Coder 1.5B · Q4F16 CPU');
-  assert.ok(selected.requiredStorageBytes < 1.6 * 1024 * 1024 * 1024);
+test('selects only Gemma 3 4B Instruct Q4_K_M for native CPU', () => {
+  const selected = selectGemmaRuntime();
+  assert.equal(selected.backend, 'cpu');
+  assert.equal(selected.modelId, GEMMA_MODEL_ID);
+  assert.equal(selected.modelFile, 'gemma-3-4b-it-Q4_K_M.gguf');
+  assert.equal(selected.contextTokens, GEMMA_CONTEXT_TOKENS);
+  assert.equal(selected.expectedStorageBytes, GEMMA_EXPECTED_BYTES);
+  assert.match(GEMMA_MODEL_URL, /ggml-org\/gemma-3-4b-it-GGUF/);
+  assert.equal(GEMMA_MODEL_FILE, selected.modelFile);
 });
 
-test('uses memory-conservative sequential CPU session settings', () => {
-  assert.deepEqual(CPU_WASM_SESSION_OPTIONS, {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'disabled',
-    enableCpuMemArena: false,
-    enableMemPattern: false,
-    executionMode: 'sequential',
-  });
+test('caps default CPU thread count to four', () => {
+  assert.equal(getCpuThreadCount(16), 4);
+  assert.equal(getCpuThreadCount(4), 4);
+  assert.equal(getCpuThreadCount(2), 2);
+  assert.equal(getCpuThreadCount(0), 1);
 });
