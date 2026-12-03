@@ -5,11 +5,12 @@ import { parseDesktopAgentPlan } from './desktopAgent';
 const fence = String.fromCharCode(96).repeat(3);
 
 test('parses a fenced JSON plan with mouse and keyboard actions', () => {
-  const source = fence + 'json\n{"done":false,"message":"Open the browser tab","actions":[{"type":"click","x":120,"y":80},{"type":"key","keys":["CTRL","L"]}]}\n' + fence;
+  const source = fence + 'json\n{"done":false,"message":"Open the browser tab","actions":[{"type":"click","x":120,"y":80},{"type":"key","keys":["CTRL","L"]},{"type":"launch_app","app":"notepad"}]}\n' + fence;
   const plan = parseDesktopAgentPlan(source);
   assert.equal(plan.done, false);
-  assert.equal(plan.actions.length, 2);
+  assert.equal(plan.actions.length, 3);
   assert.deepEqual(plan.actions[1], { type: 'key', keys: ['CTRL', 'L'] });
+  assert.deepEqual(plan.actions[2], { type: 'launch_app', app: 'notepad' });
 });
 
 test('accepts a final plan without actions', () => {
@@ -21,6 +22,7 @@ test('accepts a final plan without actions', () => {
 test('rejects malformed JSON and unsupported actions', () => {
   assert.throws(() => parseDesktopAgentPlan('not json'), /required JSON/);
   assert.throws(() => parseDesktopAgentPlan('{"done":false,"actions":[{"type":"shell","command":"format c:"}]}'), /Unsupported desktop action/);
+  assert.throws(() => parseDesktopAgentPlan('{"done":false,"actions":[{"type":"launch_app","app":"powershell"}]}'), /not in Cairn/);
 });
 
 test('rejects unsafe system shortcuts and too many actions', () => {
