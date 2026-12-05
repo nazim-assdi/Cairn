@@ -3,12 +3,13 @@ export type AnswerRiskFlag = 'factual' | 'calculation' | 'code' | 'current' | 'h
 const patterns: Record<AnswerRiskFlag, RegExp[]> = {
   factual: [
     /\b(meaning|define|definition|history|difference|compare|capital|population|distance|origin|etymology|who is|when did|where is|why does)\b/iu,
-    /(নামের অর্থ|অর্থ কী|মানে কী|সংজ্ঞা|ইতিহাস|পার্থক্য|উৎপত্তি|কে ছিলেন|কবে হয়েছিল|কোথায় অবস্থিত|কত জন|কত দূর)/u,
+    /(নামের অর্থ|অর্থ কী|মানে কী|সংজ্ঞা|ইতিহাস|পার্থক্য|উৎপত্তি|কে ছিলেন|কবে হয়েছিল|কোথায় অবস্থিত|কত জন|কত দূর|কুরআন|কোরআন|হাদিস|হাদীস|আয়াত|আয়াত|সূরা|সুরা)/u,
     /\b(namer|name|ortho|mane|keno|kokhon|kothay|koto|ke|kar)\b/iu,
   ],
   calculation: [
     /\d[\d,]*(?:\.\d+)?\s*[+×÷*/%-]\s*\d[\d,]*(?:\.\d+)?/u,
     /[০-৯][০-৯,]*(?:\.[০-৯]+)?\s*[+×÷*/%-]\s*[০-৯][০-৯,]*(?:\.[০-৯]+)?/u,
+    /[0-9০-৯][0-9০-৯,]*(?:\.[0-9০-৯]+)?\s*%/u,
     /\b(calculat|math|percentage|percent|profit|loss|interest|ratio|average|convert|unit|formula|solve|equation)\b/iu,
     /(হিসাব|গণিত|শতকরা|শতাংশ|লাভ|ক্ষতি|গড়|গড়|অনুপাত|সূত্র|সমাধান|রূপান্তর)/u,
   ],

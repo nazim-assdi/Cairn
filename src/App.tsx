@@ -172,11 +172,19 @@ export default function App() {
   }, []);
 
   const persistSession = async (session: ChatSession) => {
-    const next = [session, ...sessionsRef.current.filter((item) => item.id !== session.id)]
+    const boundedSession = session.messages.length > 120
+      ? { ...session, messages: session.messages.slice(-120) }
+      : session;
+    const next = [boundedSession, ...sessionsRef.current.filter((item) => item.id !== session.id)]
       .sort((a, b) => b.updatedAt - a.updatedAt);
     sessionsRef.current = next;
     setSessions(next);
-    await saveChatSession(session);
+    try {
+      await saveChatSession(boundedSession);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Local chat storage is unavailable.';
+      setError('Chat will continue, but history could not be saved: ' + detail);
+    }
   };
 
   const handleNewChat = () => {
@@ -263,7 +271,7 @@ export default function App() {
       const draftAnswer = await bridgeRef.current.generate(
         requestMessages,
         (partial) => setStreamingText(partial),
-        { maxNewTokens: getAnswerOutputBudget(prompt), temperature: 0.15 }
+        { maxNewTokens: getAnswerOutputBudget(prompt, Boolean(computerContext || githubContext)), temperature: 0.15 }
       );
       let answer = draftAnswer;
       if (shouldRunAnswerReview(prompt, draftAnswer)) {

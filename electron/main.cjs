@@ -549,23 +549,23 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
   }, 180000);
   activeGenerationAbort = controller;
   const requestId = String(payload?.requestId || '');
-  const requestedMaxTokens = Math.max(1, Math.min(
-    GEMMA_MAX_OUTPUT_TOKENS,
-    Number(payload?.maxNewTokens) || 1024
-  ));
-  const promptBudget = Math.max(
-    512,
-    GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
-  );
-  const normalizedMessages = fitGemmaMessagesToContext(payload?.messages, promptBudget);
-  const maxTokens = Math.max(
-    1,
-    Math.min(
-      requestedMaxTokens,
-      GEMMA_CONTEXT_SIZE - estimateGemmaPromptTokens(normalizedMessages) - GEMMA_CONTEXT_SAFETY_MARGIN
-    )
-  );
   try {
+    const requestedMaxTokens = Math.max(1, Math.min(
+      GEMMA_MAX_OUTPUT_TOKENS,
+      Number(payload?.maxNewTokens) || 1024
+    ));
+    const promptBudget = Math.max(
+      512,
+      GEMMA_CONTEXT_SIZE - requestedMaxTokens - GEMMA_CONTEXT_SAFETY_MARGIN
+    );
+    const normalizedMessages = fitGemmaMessagesToContext(payload?.messages, promptBudget);
+    const maxTokens = Math.max(
+      1,
+      Math.min(
+        requestedMaxTokens,
+        GEMMA_CONTEXT_SIZE - estimateGemmaPromptTokens(normalizedMessages) - GEMMA_CONTEXT_SAFETY_MARGIN
+      )
+    );
     const response = await fetch('http://127.0.0.1:' + llamaPort + '/v1/chat/completions', {
       method: 'POST',
       headers: {
