@@ -9,6 +9,7 @@ import { resolveWorkspaceEntryPath } from '../utils/workspacePath';
 type WorkspaceEntry = { name: string; path: string; type: 'file' | 'dir'; size: number };
 
 interface ComputerPanelProps {
+  open: boolean;
   latestAssistantContent: string;
   onUseInChat: (context: { path: string; content: string; kind: 'file' | 'folder' }) => void;
   onClose: () => void;
@@ -18,7 +19,7 @@ interface ComputerPanelProps {
 }
 
 export const ComputerPanel: React.FC<ComputerPanelProps> = ({
-  latestAssistantContent, onUseInChat, onClose, onRunDesktopTask, onStopDesktopTask, agentBusy,
+  open, latestAssistantContent, onUseInChat, onClose, onRunDesktopTask, onStopDesktopTask, agentBusy,
 }) => {
   const [workspacePath, setWorkspacePath] = useState('');
   const [folder, setFolder] = useState('');
@@ -256,7 +257,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="dialog" aria-modal="true" aria-label="Computer workspace">
+    <div className={open ? "fixed inset-0 z-50 flex justify-end bg-slate-950/40" : "hidden"} role="dialog" aria-modal="true" aria-hidden={!open} aria-label="Computer workspace">
       <button type="button" aria-label="Close computer panel" className="absolute inset-0 cursor-default" onClick={closePanel}/>
       <section className="relative flex h-full w-full max-w-4xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
         <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">

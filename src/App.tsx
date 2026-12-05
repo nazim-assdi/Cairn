@@ -533,14 +533,15 @@ export default function App() {
         )}
       </div>
 
-      {computerPanelOpen && <ComputerPanel
+      <ComputerPanel
+        open={computerPanelOpen}
         latestAssistantContent={latestAssistantContent}
         onUseInChat={(context) => setComputerContext(context)}
         onRunDesktopTask={(task) => void handleDesktopTask(task)}
         onStopDesktopTask={handleStopDesktopTask}
         agentBusy={desktopAgentRunning}
         onClose={() => setComputerPanelOpen(false)}
-      />}
+      />
       {githubPanelOpen && <GitHubPanel
         connected={githubConnected}
         user={githubUser}
