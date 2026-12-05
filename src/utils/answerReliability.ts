@@ -91,9 +91,9 @@ export function shouldRunAnswerReview(query: string, draft: string): boolean {
     String(draft || '').length <= 3600;
 }
 
-export function getAnswerOutputBudget(query: string): number {
+export function getAnswerOutputBudget(query: string, hasAttachedWorkspace = false): number {
   const flags = detectAnswerRisks(query);
-  if (flags.includes('code')) return 3072;
+  if (flags.includes('code') || hasAttachedWorkspace) return 3072;
   if (flags.includes('high-impact') || flags.includes('calculation')) return 1536;
   return 1536;
 }

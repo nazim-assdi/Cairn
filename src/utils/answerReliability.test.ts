@@ -4,6 +4,7 @@ import {
   buildAnswerReliabilityInstructions,
   createAnswerReviewMessages,
   detectAnswerRisks,
+  getAnswerOutputBudget,
   shouldRunAnswerReview,
 } from './answerReliability';
 
@@ -51,4 +52,11 @@ test('review request contains both the original question and draft', () => {
   assert.equal(messages.length, 2);
   assert.match(messages[1].content, /Question\?/);
   assert.match(messages[1].content, /Draft answer/);
+});
+
+
+test('allocates more output when a project workspace is attached', () => {
+  assert.equal(getAnswerOutputBudget('Add a feature to this project.', true), 3072);
+  assert.equal(getAnswerOutputBudget('What does this word mean?'), 1536);
+  assert.equal(getAnswerOutputBudget('Write a TypeScript function.'), 3072);
 });
