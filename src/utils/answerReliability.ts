@@ -2,14 +2,14 @@ export type AnswerRiskFlag = 'factual' | 'calculation' | 'code' | 'current' | 'h
 
 const patterns: Record<AnswerRiskFlag, RegExp[]> = {
   factual: [
-    /[?؟]/u,
-    /\b(what|who|when|where|why|how|meaning|define|definition|explain|fact|history|difference|compare|which|whose)\b/iu,
-    /(কি|কী|কেন|কখন|কোথায়|কোথায়|কে|কার|কত|কোন|কীভাবে|কিভাবে|অর্থ|মানে|সংজ্ঞা|ইতিহাস|পার্থক্য|ব্যাখ্যা)/u,
+    /\b(meaning|define|definition|history|difference|compare|capital|population|distance|origin|etymology|who is|when did|where is|why does)\b/iu,
+    /(নামের অর্থ|অর্থ কী|মানে কী|সংজ্ঞা|ইতিহাস|পার্থক্য|উৎপত্তি|কে ছিলেন|কবে হয়েছিল|কোথায় অবস্থিত|কত জন|কত দূর)/u,
     /\b(namer|name|ortho|mane|keno|kokhon|kothay|koto|ke|kar)\b/iu,
   ],
   calculation: [
-    /[0-9০-৯]/u,
-    /[+×÷=<>%]|\b(calculat|math|percentage|percent|profit|loss|interest|ratio|average|convert|unit|formula|solve|equation)\b/iu,
+    /\d[\d,]*(?:\.\d+)?\s*[+×÷*/%-]\s*\d[\d,]*(?:\.\d+)?/u,
+    /[০-৯][০-৯,]*(?:\.[০-৯]+)?\s*[+×÷*/%-]\s*[০-৯][০-৯,]*(?:\.[০-৯]+)?/u,
+    /\b(calculat|math|percentage|percent|profit|loss|interest|ratio|average|convert|unit|formula|solve|equation)\b/iu,
     /(হিসাব|গণিত|শতকরা|শতাংশ|লাভ|ক্ষতি|গড়|গড়|অনুপাত|সূত্র|সমাধান|রূপান্তর)/u,
   ],
   code: [
@@ -81,9 +81,20 @@ export function shouldRunAnswerReview(query: string, draft: string): boolean {
   const isHighAccuracyRequest = flags.some((flag) =>
     flag === 'factual' || flag === 'calculation' || flag === 'current' || flag === 'high-impact'
   );
-  // Keep a second inference focused on ordinary-length factual answers. Long code is
-  // checked with the code-specific generation checklist to avoid truncating source.
-  return isHighAccuracyRequest && String(draft || '').length > 0 && String(draft || '').length <= 6500;
+  // Avoid a costly second inference for ordinary chat, code generation, or long answers.
+  // The main prompt always includes the accuracy checklist; this pass is reserved for
+  // short, higher-risk factual answers on a CPU-only 4B model.
+  return isHighAccuracyRequest &&
+    !flags.includes('code') &&
+    String(draft || '').length > 0 &&
+    String(draft || '').length <= 3600;
+}
+
+export function getAnswerOutputBudget(query: string): number {
+  const flags = detectAnswerRisks(query);
+  if (flags.includes('code')) return 3072;
+  if (flags.includes('high-impact') || flags.includes('calculation')) return 1536;
+  return 1536;
 }
 
 export function createAnswerReviewMessages(query: string, draft: string) {

@@ -542,6 +542,11 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
   if (activeGenerationAbort) throw new Error('A Gemma 3 4B response is already running.');
 
   const controller = new AbortController();
+  let generationTimedOut = false;
+  const generationTimeout = setTimeout(() => {
+    generationTimedOut = true;
+    controller.abort();
+  }, 180000);
   activeGenerationAbort = controller;
   const requestId = String(payload?.requestId || '');
   const requestedMaxTokens = Math.max(1, Math.min(
@@ -615,8 +620,17 @@ ipcMain.handle('cairn-llm:generate', async (event, payload) => {
     if (buffer.trim()) consumeBlock(buffer);
     if (!finalText.trim()) throw new Error('Gemma 3 loaded, but returned no text. Retry the prompt.');
     return finalText.trim();
+  } catch (error) {
+    if (generationTimedOut) {
+      throw new Error('Gemma generation timed out after 3 minutes. The chat is ready again; try a shorter request or attach fewer files.');
+    }
+    if (controller.signal.aborted) {
+      throw new Error('Generation stopped.');
+    }
+    throw error;
   } finally {
-    activeGenerationAbort = null;
+    clearTimeout(generationTimeout);
+    if (activeGenerationAbort === controller) activeGenerationAbort = null;
   }
 });
 
@@ -967,10 +981,15 @@ function isSensitiveWorkspaceFile(name) {
     lower.endsWith('.secret');
 }
 
-ipcMain.handle('cairn-computer:read-project-context', async (event) => {
+ipcMain.handle('cairn-computer:read-project-context', async (event, relativePath = '') => {
   assertTrustedLlmSender(event);
   await restoreWorkspaceRoot();
   if (!selectedWorkspaceRoot) throw new Error('Choose a workspace folder first.');
+  const scanRoot = resolveWorkspacePath(relativePath);
+  await assertInsideWorkspace(scanRoot);
+  const scanStat = await fs.stat(scanRoot);
+  if (!scanStat.isDirectory()) throw new Error('Choose a folder to attach as project context.');
+  const relativePrefix = path.relative(selectedWorkspaceRoot, scanRoot).split(path.sep).join('/');
 
   const ignoredDirectories = new Set([
     '.git', 'node_modules', 'dist', 'build', '.next', 'coverage',
@@ -1024,9 +1043,9 @@ ipcMain.handle('cairn-computer:read-project-context', async (event) => {
     }
   }
 
-  await walk(selectedWorkspaceRoot, '', 0);
+  await walk(scanRoot, relativePrefix, 0);
   const sections = [
-    'PROJECT FOLDER: ' + selectedWorkspaceRoot,
+    'PROJECT FOLDER: ' + scanRoot,
     'DIRECTORY TREE (generated files and dependency folders are excluded):',
     treeEntries.length ? treeEntries.join('\n') : '(No visible files or folders)',
     'TEXT FILES (maximum 24 files and 150 KB total; secret-like files are excluded):',
@@ -1034,7 +1053,7 @@ ipcMain.handle('cairn-computer:read-project-context', async (event) => {
   ];
   if (truncated) sections.push('[Context was truncated to keep the local model responsive.]');
   return {
-    root: selectedWorkspaceRoot,
+    root: scanRoot,
     fileCount: textFiles.length,
     truncated,
     content: sections.join('\n\n')

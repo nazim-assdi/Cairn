@@ -4,12 +4,13 @@ import {
   LoaderCircle, Play, RefreshCw, Save, Terminal, X, FolderCog, Monitor, Camera, Send,
 } from 'lucide-react';
 import { extractSuggestedCode } from '../utils/agentCode';
+import { resolveWorkspaceEntryPath } from '../utils/workspacePath';
 
 type WorkspaceEntry = { name: string; path: string; type: 'file' | 'dir'; size: number };
 
 interface ComputerPanelProps {
   latestAssistantContent: string;
-  onUseInChat: (context: { path: string; content: string }) => void;
+  onUseInChat: (context: { path: string; content: string; kind: 'file' | 'folder' }) => void;
   onClose: () => void;
   onRunDesktopTask: (task: string) => void;
   onStopDesktopTask: () => void;
@@ -65,9 +66,11 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   }, []);
 
   const createFolder = async () => {
-    const relativePath = newFolderPath.trim().replace(/\\/g, '/');
-    if (!relativePath || relativePath.startsWith('/') || relativePath.split('/').some((part) => !part || part === '.' || part === '..')) {
-      setError('Enter a safe relative folder path, for example src/components.');
+    let relativePath = '';
+    try {
+      relativePath = resolveWorkspaceEntryPath(folder, newFolderPath);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enter a safe relative folder path.');
       return;
     }
     if (!window.cairnComputer) return;
@@ -90,8 +93,8 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     if (!workspacePath || !window.cairnComputer) return;
     setBusy(true); setBusyLabel('Collecting safe project context…'); setError('');
     try {
-      const context = await window.cairnComputer.readProjectContext();
-      onUseInChat({ path: context.root, content: context.content });
+      const context = await window.cairnComputer.readProjectContext(folder);
+      onUseInChat({ path: context.root, content: context.content, kind: 'folder' });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read the selected folder.');
@@ -129,10 +132,15 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
   };
 
   const createFile = () => {
-    let relativePath = newFilePath.trim().replace(/\\/g, '/');
-    while (relativePath.startsWith('/')) relativePath = relativePath.slice(1);
-    if (!relativePath || relativePath.endsWith('/') || relativePath.split('/').some((part) => !part || part === '..' || part === '.')) {
-      setError('Enter a safe relative file path, for example src/new-file.ts.');
+    let relativePath = '';
+    try {
+      relativePath = resolveWorkspaceEntryPath(folder, newFilePath);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enter a safe relative file path.');
+      return;
+    }
+    if (relativePath.endsWith('/')) {
+      setError('Enter a file name, not a folder path.');
       return;
     }
     setSelectedPath(relativePath);
@@ -157,7 +165,14 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     setBusy(true); setBusyLabel('Waiting for file approval…'); setError(''); setNotice('');
     try {
       const result = await window.cairnComputer.writeFile({ path: selectedPath, content: fileContent });
-      if (result.saved) setNotice('Saved ' + selectedPath);
+      if (result.saved) {
+        setNotice('Saved ' + selectedPath);
+        const parentFolder = selectedPath.includes('/') ? selectedPath.slice(0, selectedPath.lastIndexOf('/')) : '';
+        if (parentFolder === folder) {
+          const refreshed = await window.cairnComputer.listFiles(folder);
+          setEntries(refreshed);
+        }
+      }
       else setNotice('File save cancelled.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save file.');
@@ -187,7 +202,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
 
   const useInChat = () => {
     if (selectedPath) {
-      onUseInChat({ path: selectedPath, content: fileContent });
+      onUseInChat({ path: selectedPath, content: fileContent, kind: 'file' });
       onClose();
     }
   };
@@ -275,7 +290,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
             <button type="button" onClick={() => void chooseWorkspace()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white dark:bg-white dark:text-slate-950"><FolderOpen className="h-3.5 w-3.5"/>Choose folder</button>
-            <button type="button" onClick={() => void useFolderInChat()} disabled={busy || !workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200"><Code2 className="h-3.5 w-3.5"/>Use folder in chat</button>
+            <button type="button" onClick={() => void useFolderInChat()} disabled={busy || !workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200"><Code2 className="h-3.5 w-3.5"/>Attach current folder</button>
             <button type="button" onClick={() => void openWorkspace()} disabled={!workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"><ArrowUpRight className="h-3.5 w-3.5"/>Open in Explorer</button>
             <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500" title={workspacePath}>{workspacePath || 'No folder selected'}</span>
           </div>
@@ -297,8 +312,8 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
                   {!entries.length && !busy && <p className="px-2 py-3 text-xs text-slate-400">This folder is empty.</p>}
                 </div>
                 <div className="space-y-2 border-t border-slate-200 p-2 dark:border-slate-800">
-                  <div className="flex gap-1"><input value={newFilePath} onChange={(event) => setNewFilePath(event.target.value)} placeholder="New file path…" className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] outline-none dark:border-slate-700 dark:bg-slate-900"/><button type="button" onClick={createFile} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-slate-950">New file</button></div>
-                  <div className="flex gap-1"><input value={newFolderPath} onChange={(event) => setNewFolderPath(event.target.value)} placeholder="New folder path…" className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] outline-none dark:border-slate-700 dark:bg-slate-900"/><button type="button" onClick={() => void createFolder()} disabled={busy || !newFolderPath.trim()} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200">Folder</button></div>
+                  <div className="flex gap-1"><input value={newFilePath} onChange={(event) => setNewFilePath(event.target.value)} placeholder={folder ? 'New file in ' + folder + '…' : 'New file path…'} className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] outline-none dark:border-slate-700 dark:bg-slate-900"/><button type="button" onClick={createFile} className="rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-slate-950">New file</button></div>
+                  <div className="flex gap-1"><input value={newFolderPath} onChange={(event) => setNewFolderPath(event.target.value)} placeholder={folder ? 'New folder in ' + folder + '…' : 'New folder path…'} className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] outline-none dark:border-slate-700 dark:bg-slate-900"/><button type="button" onClick={() => void createFolder()} disabled={busy || !newFolderPath.trim()} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200">Folder</button></div>
                 </div>
               </aside>
 
@@ -308,7 +323,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
                     <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
                       <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-900 dark:text-white">{selectedPath}</p><p className="text-[10px] text-slate-500">Text file · max 1 MB</p></div>
                       <div className="flex shrink-0 gap-2">
-                        <button type="button" onClick={useInChat} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 dark:border-slate-700 dark:text-slate-200">Use in chat</button>
+                        <button type="button" onClick={useInChat} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 dark:border-slate-700 dark:text-slate-200">Ask AI to edit</button>
                         <button type="button" onClick={applyLatestCode} disabled={!suggestedCode} className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">Apply AI code</button>
                         <button type="button" onClick={() => void saveFile()} disabled={busy} className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-slate-950"><Save className="h-3 w-3"/>Save</button>
                       </div>
@@ -321,7 +336,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
                   <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
                     <Code2 className="mb-3 h-9 w-9 text-slate-300"/>
                     <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Choose a file to work on</p>
-                    <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Cairn can read files, prepare code changes, apply an AI code block after your review, and save with your approval.</p>
+                    <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Open a file, choose Ask AI to edit, request a change in chat, then return here, select Apply AI code, review it and Save with approval. Attach current folder to share a read-only snapshot.</p>
                   </div>
                 )}
               </div>

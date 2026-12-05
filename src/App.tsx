@@ -7,7 +7,7 @@ import { ChatMessage, ChatSession, GEMMA_MODEL_ID, NeuralModelStatus } from './t
 import { LocalLlmBridge } from './utils/localLlmClient';
 import { parseDesktopAgentPlan } from './utils/desktopAgent';
 import { createChatMessage, deleteChatSession, loadChatSessions, saveChatSession } from './utils/chatHistory';
-import { buildAnswerReliabilityInstructions, createAnswerReviewMessages, shouldRunAnswerReview } from './utils/answerReliability';
+import { buildAnswerReliabilityInstructions, createAnswerReviewMessages, getAnswerOutputBudget, shouldRunAnswerReview } from './utils/answerReliability';
 
 type GitHubUser = { login: string; name?: string; avatarUrl?: string };
 type GitHubContext = { repo: string; branch: string; path: string; content: string };
@@ -74,7 +74,7 @@ export default function App() {
   const [githubPanelOpen, setGithubPanelOpen] = useState(false);
   const [computerPanelOpen, setComputerPanelOpen] = useState(false);
   const [desktopAgentRunning, setDesktopAgentRunning] = useState(false);
-  const [computerContext, setComputerContext] = useState<{ path: string; content: string } | null>(null);
+  const [computerContext, setComputerContext] = useState<{ path: string; content: string; kind: 'file' | 'folder' } | null>(null);
   const [githubUser, setGithubUser] = useState<GitHubUser | null>(null);
   const [githubConnected, setGithubConnected] = useState(false);
   const [githubContext, setGithubContext] = useState<GitHubContext | null>(null);
@@ -225,9 +225,11 @@ export default function App() {
         ? computerContext.content.slice(0, 22000) + '\n\n[Computer file context truncated at 22,000 characters.]'
         : computerContext.content;
       systemParts.push(
-        'CURRENT LOCAL COMPUTER WORKSPACE CONTEXT (a selected file or a bounded snapshot of the selected folder; never claim to have edited it unless the user approves and saves a change):',
-        'File: ' + computerContext.path,
-        'File content:',
+        computerContext.kind === 'file'
+          ? 'SELECTED LOCAL FILE FOR EDITING. The content below is the current editor content for this exact workspace-relative path. When asked to modify it, return the COMPLETE replacement file in one fenced code block. Do not omit unchanged sections and do not claim it was saved. The user must apply and approve the save in Computer workspace.'
+          : 'ATTACHED PROJECT FOLDER SNAPSHOT. This is read-only context from the currently browsed folder, not a writable file system session. Use the listed relative file paths. When asked to change files, state the exact path first and return complete replacement code for one file at a time unless the user explicitly asks for a small multi-file change. Never claim files were changed or saved.',
+        'Workspace path: ' + computerContext.path,
+        'Attached content:',
         clipped
       );
     }
@@ -261,7 +263,7 @@ export default function App() {
       const draftAnswer = await bridgeRef.current.generate(
         requestMessages,
         (partial) => setStreamingText(partial),
-        { maxNewTokens: 4096, temperature: 0.15 }
+        { maxNewTokens: getAnswerOutputBudget(prompt), temperature: 0.15 }
       );
       let answer = draftAnswer;
       if (shouldRunAnswerReview(prompt, draftAnswer)) {
@@ -270,7 +272,7 @@ export default function App() {
           const reviewedAnswer = await bridgeRef.current.generate(
             createAnswerReviewMessages(prompt, draftAnswer),
             () => setStreamingText('Checking the answer for factual, source, date, and calculation errors…'),
-            { maxNewTokens: 1024, temperature: 0.05 }
+            { maxNewTokens: 512, temperature: 0.05 }
           );
           if (reviewedAnswer.trim()) answer = reviewedAnswer.trim();
         } catch {

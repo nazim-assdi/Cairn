@@ -45,7 +45,7 @@ declare global {
       chooseWorkspace(): Promise<{ selected: boolean; path: string | null }>;
       listFiles(path?: string): Promise<Array<{ name: string; path: string; type: 'file' | 'dir'; size: number }>>;
       createDirectory(path: string): Promise<{ created: boolean; cancelled?: boolean; path?: string }>;
-      readProjectContext(): Promise<{ root: string; fileCount: number; truncated: boolean; content: string }>;
+      readProjectContext(path?: string): Promise<{ root: string; fileCount: number; truncated: boolean; content: string }>;
       readFile(path: string): Promise<{ path: string; content: string; size: number }>;
       writeFile(input: { path: string; content: string }): Promise<{ saved: boolean; cancelled?: boolean; path?: string; size?: number }>;
       runCommand(command: string): Promise<{ cancelled: boolean; code: number | null; output: string; timedOut?: boolean; signal?: string }>;
