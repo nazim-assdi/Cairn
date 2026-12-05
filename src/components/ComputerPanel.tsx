@@ -3,7 +3,7 @@ import {
   ArrowUpRight, Check, ChevronRight, Code2, File, Folder, FolderOpen,
   LoaderCircle, Play, RefreshCw, Save, Terminal, X, FolderCog, Monitor, Camera, Send,
 } from 'lucide-react';
-import { extractSuggestedCode } from '../utils/agentCode';
+import { extractSuggestedCode, extractSuggestedFiles } from '../utils/agentCode';
 import { resolveWorkspaceEntryPath } from '../utils/workspacePath';
 
 type WorkspaceEntry = { name: string; path: string; type: 'file' | 'dir'; size: number };
@@ -43,6 +43,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
 
   const breadcrumbs = useMemo(() => folder.split('/').filter(Boolean), [folder]);
   const suggestedCode = useMemo(() => extractSuggestedCode(latestAssistantContent), [latestAssistantContent]);
+  const suggestedFiles = useMemo(() => extractSuggestedFiles(latestAssistantContent), [latestAssistantContent]);
 
   const loadDirectory = async (relativePath = '') => {
     if (!window.cairnComputer) throw new Error('Computer bridge is unavailable. Reinstall Cairn.');
@@ -159,6 +160,42 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
     setFileContent(suggestedCode);
     setNotice('AI code copied into the editor. Review it, then select Save to computer.');
     setError('');
+  };
+
+  const applySuggestedFiles = async () => {
+    if (!workspacePath || !window.cairnComputer || !suggestedFiles.length) return;
+    setBusy(true);
+    setBusyLabel('Applying AI file changes — approve each file…');
+    setError('');
+    setNotice('');
+    let saved = 0;
+    try {
+      for (const file of suggestedFiles) {
+        const relativePath = resolveWorkspaceEntryPath('', file.path);
+        const result = await window.cairnComputer.writeFile({
+          path: relativePath,
+          content: file.content,
+        });
+        if (!result.saved) {
+          setNotice('Stopped after saving ' + saved + ' of ' + suggestedFiles.length + ' files. The remaining changes were not applied.');
+          break;
+        }
+        saved += 1;
+      }
+      const refreshed = await window.cairnComputer.listFiles(folder);
+      setEntries(refreshed);
+      if (saved === suggestedFiles.length) {
+        setNotice('Saved all ' + saved + ' AI file change(s). Review the project before running it.');
+      } else if (saved > 0) {
+        setNotice('Saved ' + saved + ' of ' + suggestedFiles.length + ' AI file change(s).');
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Could not apply the AI file changes.';
+      setError(saved ? 'Saved ' + saved + ' file(s), then stopped: ' + detail : detail);
+    } finally {
+      setBusy(false);
+      setBusyLabel('');
+    }
   };
 
   const saveFile = async () => {
@@ -292,6 +329,7 @@ export const ComputerPanel: React.FC<ComputerPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
             <button type="button" onClick={() => void chooseWorkspace()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white dark:bg-white dark:text-slate-950"><FolderOpen className="h-3.5 w-3.5"/>Choose folder</button>
             <button type="button" onClick={() => void useFolderInChat()} disabled={busy || !workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200"><Code2 className="h-3.5 w-3.5"/>Attach current folder</button>
+            {suggestedFiles.length > 0 && <button type="button" onClick={() => void applySuggestedFiles()} disabled={busy || !workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-40 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"><Save className="h-3.5 w-3.5"/>Apply AI files ({suggestedFiles.length})</button>}
             <button type="button" onClick={() => void openWorkspace()} disabled={!workspacePath} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"><ArrowUpRight className="h-3.5 w-3.5"/>Open in Explorer</button>
             <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500" title={workspacePath}>{workspacePath || 'No folder selected'}</span>
           </div>

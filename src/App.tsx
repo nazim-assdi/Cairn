@@ -235,7 +235,7 @@ export default function App() {
       systemParts.push(
         computerContext.kind === 'file'
           ? 'SELECTED LOCAL FILE FOR EDITING. The content below is the current editor content for this exact workspace-relative path. When asked to modify it, return the COMPLETE replacement file in one fenced code block. Do not omit unchanged sections and do not claim it was saved. The user must apply and approve the save in Computer workspace.'
-          : 'ATTACHED PROJECT FOLDER SNAPSHOT. This is read-only context from the currently browsed folder, not a writable file system session. Use the listed relative file paths. When asked to change files, state the exact path first and return complete replacement code for one file at a time unless the user explicitly asks for a small multi-file change. Never claim files were changed or saved.',
+          : 'ATTACHED PROJECT FOLDER SNAPSHOT. This is read-only context from the currently browsed folder, not a writable file system session. Use the listed workspace-relative file paths. For a single-file change, state the exact path and return the COMPLETE file in one fenced code block. For a multi-file change, return each complete file using exactly this format: a heading ### FILE: relative/path.ext immediately followed by one fenced code block containing the full replacement file. Use at most five files per answer, never return partial diffs, and never claim files were written or saved. The Computer panel can apply these path-labelled file blocks one by one after Windows approval.',
         'Workspace path: ' + computerContext.path,
         'Attached content:',
         clipped
